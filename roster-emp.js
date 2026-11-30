@@ -14,7 +14,7 @@ function vendorsKnown(){return [...new Set(Object.values(RD.emps).flat().map(e=>
 function renderEmployees(elId,scope){
   EMP.el=elId;EMP.scope=scope||null;
   const el=document.getElementById(elId);if(!el)return;
-  if(EMP.form&&el.contains(document.activeElement))return; // don't wipe a form being typed in
+  if(EMP.form&&(el.contains(document.activeElement)||(document.getElementById('pwModal')||{classList:{contains:()=>false}}).classList.contains('on')))return; // don't wipe a form being typed in
   const stores=scope?[scope]:(EMP.store?[EMP.store]:storeList());
   const list=allEmps(stores),act=list.filter(e=>e.status!=='Removed'),q=nk(EMP.q);
   const vis=list.filter(e=>(EMP.status==='All'||(EMP.status==='Active'?e.status!=='Removed':e.status==='Removed'))&&(!EMP.vendor||e.vendor===EMP.vendor)&&(!q||nk(e.name).includes(q)||nk(e.vendor).includes(q)||nk(e.designation).includes(q)))
@@ -57,7 +57,8 @@ function empForm(store,key){
     '<label class="fld">End<input class="inp" id="efEnd" value="'+v('end')+'" placeholder="5:00 PM" style="width:90px"/></label>'+
     '<label class="fld">Week Off'+sel('efWo',[['','None'],...DAYS.map(d=>[d,d])],e?e.weekOff||'':'')+'</label>'+
     '<label class="fld">Joining date<input class="inp" type="date" id="efJoin" value="'+(e?v('joinDate'):todayIso())+'" max="'+todayIso()+'" onchange="if(this.value&&this.value<todayIso()&&this.value<\''+(e?v('joinDate'):todayIso())+'\')document.getElementById(\'efRoster\').checked=true"/></label></div>'+
-    '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:10px"><input type="checkbox" id="efRoster" '+(e?'':'checked')+'/>'+(e?'Also apply shift / timing / week off to the roster from today, and add them to any past day from the joining date where they are missing':'Also add to the roster from the joining date (past days too)')+'</label>'+
+    (e&&empMissingPast(EMP.form.store,e).length?'<div class="note warn" style="margin:10px 0 0">'+esc(e.name)+' is not on the roster for <b>'+empMissingPast(EMP.form.store,e).length+' day(s)</b> since joining: '+empMissingPast(EMP.form.store,e).map(fmtShort).join(', ')+'. Keep the box below ticked and press Save to add them.</div>':'')+
+    '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:10px"><input type="checkbox" id="efRoster" '+(!e||empMissingPast(EMP.form.store,e).length?'checked':'')+'/>'+(e?'Also apply shift / timing / week off to the roster from today, and add them to any past day from the joining date where they are missing':'Also add to the roster from the joining date (past days too)')+'</label>'+
     '<div class="row" style="margin-top:12px"><button class="btn pri" onclick="empSave()">Save</button><button class="btn" onclick="EMP.form=null;document.getElementById(\'empForm\').innerHTML=\'\'">Cancel</button></div></div>';
   (e?document.getElementById('efDesig'):document.getElementById('efName')).focus();
 }
@@ -87,7 +88,9 @@ async function empSave(){
     },by);
     let past={n:0,conf:0};
     if(toRoster&&e.joinDate<todayIso()) past=await rosterFillPast(store,e,e.joinDate,by);
-    EMP.form=null;toast((key?'Updated ':'Added ')+e.name+(toRoster?' · roster updated for '+n+' day(s)':'')+(past.n?' · added to '+past.n+' past day(s) from '+fmtShort(e.joinDate)+(past.conf?', marked Present on '+past.conf+' confirmed day(s)':''):''));renderEmployees(EMP.el,EMP.scope);
+    if(toRoster&&e.joinDate<todayIso()&&!past.n){const why=rangeDates(e.joinDate,addDays(todayIso(),-1)).filter(d=>!getRoster(store,d));
+      toast(e.name+': no past day added. '+(why.length?'No roster saved for '+why.slice(0,5).map(fmtShort).join(', ')+(why.length>5?'…':'')+'. Upload or continue the roster for those days first.':'Already on the roster for every day since '+fmtShort(e.joinDate)+'.'),true);}
+    else EMP.form=null,toast((key?'Updated ':'Added ')+e.name+(toRoster?' · roster updated for '+n+' day(s)':'')+(past.n?' · added to '+past.n+' past day(s) from '+fmtShort(e.joinDate)+(past.conf?', marked Present on '+past.conf+' confirmed day(s)':''):''));renderEmployees(EMP.el,EMP.scope);
     if(SESSION.type==='site'&&past.n)renderSite();
   }catch(err){toast('Save failed: '+err.message,true);}
 }
@@ -106,6 +109,12 @@ async function rosterFromToday(store,fn,by){
 // Add an employee to every saved roster day from the joining date up to yesterday where they are missing.
 // Days whose shift was already confirmed are saved again with them as Present (everyone else's marks are kept),
 // so the attendance sheet counts the day. Change it in Today if they were absent.
+// Past roster days (joining date to yesterday) that have a saved roster but not this person
+function empMissingPast(store,e){
+  if(!e||!e.joinDate||e.joinDate>=todayIso()||e.status==='Removed') return [];
+  const k=nk(e.name);
+  return rangeDates(e.joinDate,addDays(todayIso(),-1)).filter(d=>{const r=getRoster(store,d);return r&&r.rows&&!r.rows.some(y=>nk(y.name)===k);});
+}
 async function rosterFillPast(store,e,join,by){
   const end=addDays(todayIso(),-1);if(join>end) return {n:0,conf:0};
   try{await loadStoreDocs(store,'rost__',join,end,RD.rosters);await loadStoreDocs(store,'rday__',join,end,RD.days);}catch(x){}
