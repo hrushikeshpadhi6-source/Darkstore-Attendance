@@ -182,6 +182,18 @@ async function syncRosterRemovals(stores){
   }
   return n;
 }
+// One person, one store: names that are still Active in another store (names already in this store are fine)
+function activeElsewhere(store,names){
+  const here=new Set((RD.emps[store]||[]).map(e=>nk(e.name))),out=[],seen=new Set();
+  names.forEach(n=>{const k=nk(n);if(!k||here.has(k)||seen.has(k))return;seen.add(k);
+    Object.keys(RD.emps).forEach(s=>{if(s===store)return;const e=(RD.emps[s]||[]).find(x=>nk(x.name)===k&&x.status!=='Removed');if(e)out.push({name:e.name,store:s});});});
+  return out;
+}
+function elsewhereBlock(L){
+  if(!L.length) return false;
+  alert('Already active in another store:\n\n'+L.map(x=>'• '+x.name+'  ('+x.store+')').join('\n')+'\n\nRemove them from that store first (Employees tab > Remove), then add them here.');
+  return true;
+}
 // Removed staff are hidden from today onward, and from any day after their removal date
 const GONE_IX=new Map(); // per store: name → employee, rebuilt when that store's list changes
 function isGone(store,name,date){

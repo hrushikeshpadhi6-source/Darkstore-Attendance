@@ -35,7 +35,7 @@ function renderEmployees(elId,scope){
       const grp=!EMP.sort&&(i===0||vis[i-1].shift!==e.shift)?'<tr class="grp"><td colspan="'+(scope?10:11)+'">'+esc(SHIFT_LBL[e.shift]||'No shift')+' shift<span>'+vis.filter(x=>x.shift===e.shift).length+'</span></td></tr>':'';
       return grp+'<tr>'+(scope?'':'<td class="mono">'+s+'</td>')+'<td class="mono">'+esc(e.empId||'—')+'</td><td><b>'+esc(e.name)+'</b></td><td>'+esc(e.designation)+'</td><td>'+esc(e.vendor||'—')+'</td><td>'+esc(SHIFT_LBL[e.shift]||'—')+'</td><td>'+esc(e.start&&e.end?e.start+' - '+e.end:'—')+'</td><td>'+esc(e.weekOff||'—')+'</td><td>'+(e.joinDate?fmtDate(e.joinDate):'—')+'</td>'+
         '<td>'+(e.status==='Removed'?'<span class="pill bad" title="'+esc(e.removedReason||'')+'">Removed '+(e.removedAt?fmtDate(e.removedAt.slice(0,10),{day:'numeric',month:'short'}):'')+'</span>':'<span class="pill ok">Active</span>')+'</td>'+
-        '<td style="text-align:right"><button class="btn ghost sm" onclick="empForm(\''+s+'\',\''+k+'\')">Edit</button>'+(e.status==='Removed'?'<button class="btn ghost sm" onclick="empRestore(\''+s+'\',\''+k+'\')">Restore</button>':'<button class="btn ghost sm" style="color:var(--bad)" onclick="empRemove(\''+s+'\',\''+k+'\')">Remove</button>')+'</td></tr>';}).join('')
+        '<td style="text-align:right"><button class="btn ghost sm" onclick="empForm(\''+s+'\',\''+k+'\')">Edit</button>'+(e.status==='Removed'?'<button class="btn ghost sm" onclick="empRestore(\''+s+'\',\''+k+'\')">Restore</button>':'<button class="btn ghost sm" style="color:var(--bad)" onclick="empRemove(\''+s+'\',\''+k+'\')">Remove</button>')+'<button class="btn ghost sm" style="color:var(--bad)" title="Added by mistake: delete for good, with all roster days, attendance and OT" onclick="empDelete(\''+s+'\',\''+k+'\')">Delete</button></td></tr>';}).join('')
       :'<tr><td colspan="11" class="empty">'+(list.length?'No one matches':'No employees yet — they are added automatically when a roster is uploaded, or use Add employee')+'</td></tr>')+
     '</tbody></table></div></div>';
   el.innerHTML=h;
@@ -74,6 +74,7 @@ async function empSave(){
   const list=JSON.parse(JSON.stringify(RD.emps[store]||[])),key=EMP.form.key,now=new Date().toISOString(),by=SESSION.type==='mgr'?'Admin':SESSION.store;
   let e=list.find(x=>nk(x.name)===(key||nk(name)));
   if(!key&&e&&e.status!=='Removed'){toast(name+' already exists in '+store,true);return;}
+  if(!key&&elsewhereBlock(activeElsewhere(store,[name])))return;
   if(e){Object.assign(e,f);if(!key){e.status='Active';e.reactivatedAt=now;delete e.removedAt;delete e.removedReason;}}
   else{e=Object.assign({name,status:'Active',addedAt:now,addedBy:by,source:'manual'},f);list.push(e);}
   const toRoster=document.getElementById('efRoster').checked;
@@ -145,6 +146,51 @@ async function empRemove(store,key){
     if(SESSION.type==='site')renderSite();
     toast(e.name+' removed'+(Object.keys(byDate).length?' · taken off '+Object.keys(byDate).length+' future roster day(s)':''));empRerender();
   }catch(err){toast('Save failed: '+err.message,true);}
+}
+// ─── Delete for good: someone added by mistake. Removes them from the employee list, every roster day,
+// every attendance day (marks, saved list, classic attendance records) and OT in this store. Cannot be undone.
+function empDelete(store,key){
+  const e=(RD.emps[store]||[]).find(x=>nk(x.name)===key);if(!e)return;
+  const typed=prompt('DELETE '+e.name+' from '+store+' for good?\n\nThis removes them from the employee list, every roster day, and all their attendance and OT in '+store+'. It cannot be undone.\nIf they really worked here and left, press Cancel and use Remove instead.\n\nType DELETE to confirm:','');
+  if(typed===null)return;
+  if(typed.trim().toUpperCase()!=='DELETE'){toast('Not deleted. Type DELETE to confirm',true);return;}
+  askPw('Deleting '+e.name+' needs the admin password.',()=>empDeleteRun(store,key));
+}
+async function empDeleteRun(store,key){
+  const e=(RD.emps[store]||[]).find(x=>nk(x.name)===key);if(!e)return;
+  const t=todayIso(),from=[e.joinDate,e.addedAt&&e.addedAt.slice(0,10),addDays(t,-35)].filter(Boolean).sort()[0],end=addDays(t,60);
+  toast('Deleting '+e.name+'… keep this page open');
+  const err0=RD.err;
+  try{await loadStoreDocs(store,'rost__',from,end,RD.rosters);await loadStoreDocs(store,'rday__',from,t,RD.days);}catch(x){}
+  RD.err=err0;
+  const site=siteOf(store)||store,names=new Set([e.name]),ops=[];
+  // roster days
+  const byDate={};
+  Object.values(RD.rosters).forEach(r=>{if(r&&r.store===store&&r.rows&&r.rows.some(y=>nk(y.name)===key)){r.rows.filter(y=>nk(y.name)===key).forEach(y=>names.add(y.name));byDate[r.date]=r.rows.filter(y=>nk(y.name)!==key);}});
+  // attendance days
+  const suf='__'+sid(store),newDays={};
+  Object.entries(RD.days).forEach(([id,d])=>{
+    if(!d||!id.startsWith('rday__')||!id.endsWith(suf))return;
+    const inM=d.marks&&Object.keys(d.marks).some(k=>k===key),mine=(d.people||[]).filter(p=>nk(p.name)===key);
+    if(!inM&&!mine.length)return;
+    mine.forEach(p=>names.add(p.name));
+    const marks=Object.assign({},d.marks||{});delete marks[key];
+    const people=(d.people||[]).filter(p=>nk(p.name)!==key),sc=shiftsConf(d),tt=tally(people.filter(p=>sc[p.shift]));
+    newDays[id]=Object.assign({},d,{marks,people,counts:{total:tt.total,weekOff:tt.weekOff,present:tt.present,absent:tt.absent,sick:tt.sick}});
+    ops.push(b=>b.set(db.collection('meta').doc(id),newDays[id]));
+    const date=d.date||id.slice(6,16),dt=dOf(date),y=dt.getFullYear(),mo=dt.getMonth()+1,dd=dt.getDate();
+    SHIFTS.forEach(sh0=>{const sh=SHIFT_ABC[sh0]||sh0;[...names].forEach(nm=>{const aid=[d.site||site,y,mo,dd,sh,nm].map(x=>String(x??'').trim().replace(/[\/#\[\]\.]/g,'-')).join('|');ops.push(b=>b.delete(db.collection('attendance').doc(aid)));});});
+  });
+  // OT
+  try{const s=await tmo(rangeQ('ot__',from,t).get(),10000);if(s)s.docs.forEach(d=>{const r=d.data();if(r.store===store&&nk(r.name)===key)ops.push(b=>b.delete(d.ref));});}catch(x){}
+  try{
+    if(Object.keys(byDate).length) await saveRosterDates(store,byDate,SESSION.type==='mgr'?'Admin':store);
+    for(let i=0;i<ops.length;i+=400){const b=db.batch();ops.slice(i,i+400).forEach(f=>f(b));const ok=await tmo(b.commit().then(()=>true),20000);if(!ok)throw new Error('network is slow, try again');}
+    Object.assign(RD.days,newDays);
+    await saveEmps(store,(RD.emps[store]||[]).filter(x=>nk(x.name)!==key));
+    toast(e.name+' deleted from '+store+' · '+Object.keys(byDate).length+' roster day(s), '+Object.keys(newDays).length+' attendance day(s) cleaned');
+    empRerender();if(SESSION.type==='site')renderSite();
+  }catch(err){toast('Delete failed: '+err.message+'. Press Delete again to finish',true);}
 }
 async function empRestore(store,key){
   const list=JSON.parse(JSON.stringify(RD.emps[store]||[])),e=list.find(x=>nk(x.name)===key);if(!e)return;

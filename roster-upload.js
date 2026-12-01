@@ -13,9 +13,13 @@ function renderRoster(){
   if(!ST.rFrom)ST.rFrom=todayIso();
   const dates=viewDates(),missing=dates.filter(d=>!getRoster(store,d)),short=dates.filter(d=>rosterShort(store,d));
   let h='<div class="row mb"><label class="fld">Show 7 days from<input class="inp" type="date" value="'+ST.rFrom+'" onchange="if(this.value){ST.rFrom=this.value;ST.edit=null;renderRoster()}"/></label>'+
-    '<button class="btn" onclick="ST.rFrom=addDays(ST.rFrom,-7);ST.edit=null;renderRoster()">‹ Prev</button><button class="btn" onclick="ST.rFrom=addDays(ST.rFrom,7);ST.edit=null;renderRoster()">Next ›</button>'+(missing.length||short.length?'<button class="btn pri" onclick="continueRoster()" title="Copy the same roster to days without one, and add the missing people to days with only a few people">Continue same roster</button>':'')+'</div>';
+    '<button class="btn" onclick="ST.rFrom=addDays(ST.rFrom,-7);ST.edit=null;renderRoster()">‹ Prev</button><button class="btn" onclick="ST.rFrom=addDays(ST.rFrom,7);ST.edit=null;renderRoster()">Next ›</button>'+(missing.length||short.length?'<button class="btn pri" onclick="continueRoster()" title="Copy the same roster to days without one, and add the missing people to days with only a few people">Continue same roster</button>':'')+
+    (()=>{const e1=dates[6],mEnd=d=>{const x=dOf(d);return isoOf(new Date(x.getFullYear(),x.getMonth()+1,0));},o=[['Next 7 days',e1],['Next 2 weeks',addDays(e1,7)],['Till end of month',mEnd(dates[0])],['Till end of next month',mEnd(addDays(mEnd(dates[0]),1))]];
+      return '<select class="sel" title="Copy the same roster ahead for the days that have none" onchange="if(this.value)continueRoster(this.value);this.value=\'\'"><option value="">Continue for…</option>'+o.map(([l,v])=>'<option value="'+v+'">'+l+' (to '+fmtShort(v)+')</option>').join('')+'</select>';})()+'</div>';
   h+=missing.length?'<div class="note '+(missing.includes(todayIso())?'bad':'warn')+'"><b>No roster for '+missing.length+' of 7 days:</b> '+missing.map(fmtShort).join(', ')+'</div>'
     :'<div class="note ok"><b>Roster uploaded for all 7 days.</b></div>';
+  const lost=missingActive(store,dates);
+  if(lost.length) h+='<div class="note warn" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span><b>'+lost.length+' active employee(s) not on the roster:</b> '+lost.slice(0,8).map(x=>esc(x.e.name)+' ('+x.days.map(d=>fmtShort(d).slice(4)).join(', ')+')').join('; ')+(lost.length>8?' and '+(lost.length-8)+' more':'')+'</span><button class="btn sm pri" onclick="addMissingActive()">Add them to these days</button></div>';
   if(short.length) h+='<div class="note warn"><b>Only a few people on '+short.length+' day(s):</b> '+short.map(d=>fmtShort(d)+' ('+getRoster(store,d).rows.length+')').join(', ')+'. Press Continue same roster to add the missing people.</div>';
   h+='<div class="card"><div class="card-h"><div><h3>Upload roster</h3><div class="sub">CSV or Excel · one row per person · one column per date</div></div><button class="btn sm" onclick="downloadTemplate()">Download template ('+fmtShort(dates[0])+' – '+fmtShort(dates[6])+')</button></div><div class="card-b">'+
     '<label class="drop" ondragover="event.preventDefault();this.classList.add(\'over\')" ondragleave="this.classList.remove(\'over\')" ondrop="event.preventDefault();this.classList.remove(\'over\');onRosterFile(event.dataTransfer.files[0])">'+
@@ -33,16 +37,17 @@ function rosterShort(store,d){
   let mx=0;Object.values(RD.rosters).forEach(x=>{if(x&&x.store===store&&x.rows&&Math.abs(dOf(x.date)-dOf(d))<=14*864e5)mx=Math.max(mx,x.rows.length);});
   return mx>=4&&r.rows.length<mx*0.5;
 }
-function continueRoster(){
-  const store=SESSION.store,all=viewDates().filter(d=>(!getRoster(store,d)||rosterShort(store,d))&&!(ST.edit&&ST.edit[d])),ds=all.filter(d=>!dateLocked(d));
-  if(!all.length){toast('Roster already saved for all 7 days');return;}
-  if(ds.length<all.length){askPw('Some of these days are in the past. Enter the admin password to copy the roster.',()=>{ST.unlocked.rosterPast=true;continueRoster();});return;}
+function continueRoster(until){
+  const store=SESSION.store,vd=viewDates(),span=until&&until>vd[6]?rangeDates(vd[0],until):vd;
+  const all=span.filter(d=>(!getRoster(store,d)||rosterShort(store,d))&&!(ST.edit&&ST.edit[d])),ds=all.filter(d=>!dateLocked(d));
+  if(!all.length){toast('Roster already saved for every day up to '+fmtShort(span[span.length-1]));return;}
+  if(ds.length<all.length){askPw('Some of these days are in the past. Enter the admin password to copy the roster.',()=>{ST.unlocked.rosterPast=true;continueRoster(until);});return;}
   // who was not working on day d: removed before d, or joined after d
   const em=new Map(empsOf(store,true).map(e=>[nk(e.name),e]));
   const out=(x,d)=>{const e=em.get(nk(x.name));if(!e)return false;
     if(e.status==='Removed'&&(!e.removedAt||e.removedAt.slice(0,10)<d||d>=todayIso()))return true;
     return e.source==='manual'&&!!(e.joinDate&&e.joinDate>d);};// joining date set by a roster upload is just the upload date, so it does not block
-  let n=0,fwd=0,near=0,added=0;
+  let n=0,fwd=0,near=0,added=0,newcomers=0;
   // a source day must be a full roster (not one of the short days)
   const full=d=>{const r=getRoster(store,d);return r&&r.rows.length&&!rosterShort(store,d)?r:null;};
   ds.forEach(d=>{
@@ -58,9 +63,28 @@ function continueRoster(){
     if(cur){ // short day: keep who is there, add the missing people
       const have=new Set(cur.rows.map(x=>nk(x.name))),extra=rows.filter(x=>!have.has(nk(x.name)));
       if(!extra.length)return;rows=JSON.parse(JSON.stringify(cur.rows)).concat(extra);added+=extra.length;}
+    const inn=new Set(rows.map(x=>nk(x.name)));if(d>=todayIso())activeOn(store,d).filter(e=>!inn.has(nk(e.name))).forEach(e=>{rows.push(empRow(e,d));newcomers++;});
     ST.edit=ST.edit||{};ST.edit[d]=rows;n++;if(how==='fwd')fwd++;if(how==='near')near++;});
   if(!n){toast('No saved roster found to copy — upload one',true);return;}
-  renderRoster();toast('Roster filled for '+n+' day(s)'+(added?' · '+added+' missing people added':'')+(fwd?' · '+fwd+' from the next week':'')+(near?' · '+near+' from the nearest day':'')+' — check and press Save changes');
+  renderRoster();toast('Roster filled for '+n+' day(s)'+(span.length>7?' up to '+fmtShort(span[span.length-1]):'')+(added?' · '+added+' missing people added':'')+(newcomers?' · '+newcomers+' new joiner place(s) added':'')+(fwd?' · '+fwd+' from the next week':'')+(near?' · '+near+' from the nearest day':'')+' — check and press Save changes');
+}
+// Active employees who should be working on day d (joined on or before d, not removed)
+function activeOn(store,d){return (RD.emps[store]||[]).filter(e=>e.status!=='Removed'&&(!e.joinDate||e.joinDate<=d));}
+// A roster row for an employee on day d, from their usual shift / timing / week off
+function empRow(e,d){const off=!!e.weekOff&&e.weekOff===dayName(d);return {name:e.name,designation:e.designation,vendor:e.vendor,defShift:e.shift||'DAY',shift:e.shift||'DAY',weekOff:e.weekOff||'',start:e.start||'',end:e.end||'',joinDate:e.joinDate||'',off,time:off?'':(e.start&&e.end?e.start+' - '+e.end:'')};}
+// Active employees missing from today's / later roster days in view: [{e,days:[…]}] (past days: use Edit > joining date)
+function missingActive(store,dates){
+  const m=new Map();
+  dates.forEach(d=>{if(d<todayIso())return;const rows=rowsFor(d);if(!rows||!rows.length)return;const have=new Set(rows.map(x=>nk(x.name)));
+    activeOn(store,d).forEach(e=>{if(have.has(nk(e.name)))return;const k=nk(e.name);if(!m.has(k))m.set(k,{e,days:[]});m.get(k).days.push(d);});});
+  return [...m.values()];
+}
+function addMissingActive(){
+  const store=SESSION.store,lost=missingActive(store,viewDates());if(!lost.length)return;
+  const days=[...new Set(lost.flatMap(x=>x.days))];
+  if(days.some(dateLocked)){askPw('Some of these days are in the past. Enter the admin password to add them.',()=>{ST.unlocked.rosterPast=true;addMissingActive();});return;}
+  let n=0;lost.forEach(({e,days})=>days.forEach(d=>{const r=ensureEdit(d);if(!r.some(y=>nk(y.name)===nk(e.name))){r.push(empRow(e,d));n++;}}));
+  renderRoster();toast(lost.length+' employee(s) added to '+n+' roster place(s) with their usual shift and week off · press Save changes');
 }
 function downloadTemplate(){
   const store=SESSION.store,dates=viewDates();
@@ -178,6 +202,7 @@ function previewHtml(){
 function savePreview(){
   const p=ST.preview;
   if(p.dates.some(d=>d<todayIso())&&!ST.unlocked.rosterPast){askPw('This roster includes past dates. Enter the admin password to save.',()=>{ST.unlocked.rosterPast=true;savePreview();});return;}
+  if(elsewhereBlock(activeElsewhere(SESSION.store,p.rows.map(x=>x.person.name))))return;
   const byDate={};
   p.dates.forEach(d=>{byDate[d]=p.rows.filter(x=>x.cells[d]).map(x=>Object.assign({},x.person,{shift:x.cells[d].shift,off:!!x.cells[d].off,time:x.cells[d].off?'':(x.cells[d].time||'')}));});
   const em=mergeEmps(SESSION.store,p.rows.map(x=>x.person),SESSION.store);
@@ -246,6 +271,7 @@ function addPersonForm(){
 async function addPerson(){
   const g=id=>document.getElementById(id).value.trim();
   const name=g('apName').replace(/\s+/g,' ');if(!name){toast('Enter a name',true);return;}
+  if(elsewhereBlock(activeElsewhere(SESSION.store,[name])))return;
   const join=g('apJoin')||todayIso(),store=SESSION.store,vd=viewDates();
   if(join>vd[6]){toast('Joining date is after the days shown',true);return;}
   // past joining date: needs the admin password, then fills every saved roster day from the joining date
@@ -317,6 +343,7 @@ function shApply(){
   toast('Shift changed to '+SHIFT_LBL[sh]+' for '+n+' day(s) from '+fmtShort(from)+' — press Save changes');
 }
 async function saveEdits(){
+  if(elsewhereBlock(activeElsewhere(SESSION.store,Object.values(ST.edit||{}).flat().map(x=>x.name))))return;
   try{
     const ppl=new Map();Object.values(ST.edit).flat().forEach(x=>{const k=nk(x.name),p=ppl.get(k),j=[p&&p.joinDate,x.joinDate].filter(Boolean).sort()[0];ppl.set(k,j?Object.assign({},x,{joinDate:j}):x);}); // earliest joining date seen wins
     const em=mergeEmps(SESSION.store,[...ppl.values()],SESSION.store);
