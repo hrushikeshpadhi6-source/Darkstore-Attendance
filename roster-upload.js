@@ -258,7 +258,7 @@ function removePerson(key){
 function addPersonForm(){
   document.getElementById('addForm').innerHTML='<div class="card-b row" style="border-bottom:1px solid var(--line)">'+
     '<label class="fld">Name<input class="inp" id="apName"/></label>'+
-    '<label class="fld">Designation<select class="sel" id="apDesig"><option>Associate</option><option>Supervisor</option><option>Team Leader</option><option>Housekeeping</option></select></label>'+
+    '<label class="fld">Designation<select class="sel" id="apDesig"><option>Associate</option><option>Supervisor</option><option>Team Leader</option><option>Housekeeping</option><option>Security</option></select></label>'+
     '<label class="fld">Agency<input class="inp" id="apVendor" style="width:120px"/></label>'+
     '<label class="fld">Shift<select class="sel" id="apShift">'+SHIFTS.map(s=>'<option value="'+s+'">'+SHIFT_LBL[s]+'</option>').join('')+'</select></label>'+
     '<label class="fld">Start<input class="inp" id="apStart" placeholder="8:00 AM" style="width:90px"/></label>'+

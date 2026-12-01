@@ -6,7 +6,7 @@ const empTm=e=>startMin((e.start||'')+' - '+(e.end||''),e.shift);
 function empCmp(a,b){const s=EMP.sort;if(!s)return SHIFTS.indexOf(a.shift)-SHIFTS.indexOf(b.shift)||empTm(a)-empTm(b)||a.store.localeCompare(b.store)||a.name.localeCompare(b.name);
   const v=e=>s.k==='timing'?empTm(e):s.k==='shift'?SHIFTS.indexOf(e.shift):s.k==='weekOff'?DAYS.indexOf(e.weekOff):String(e[s.k]||'').toLowerCase();
   const x=v(a),y=v(b);return (x<y?-1:x>y?1:0)*s.dir||empTm(a)-empTm(b)||a.name.localeCompare(b.name);}
-const DESIGS=['Associate','Supervisor','Team Leader','Housekeeping'];
+const DESIGS=['Associate','Supervisor','Team Leader','Housekeeping','Security'];
 
 function allEmps(stores){const out=[];stores.forEach(s=>(RD.emps[s]||[]).forEach(e=>out.push(Object.assign({store:s},e))));return out;}
 function vendorsKnown(){return [...new Set(Object.values(RD.emps).flat().map(e=>e.vendor).filter(Boolean))].sort();}
@@ -22,7 +22,7 @@ function renderEmployees(elId,scope){
   const rc=r=>act.filter(e=>roleOf(e.designation)===r).length;
   let h='';
   const hc=headcountHtml(act,!scope&&!EMP.store);
-  let k='<div class="kpis">'+[['Active',act.length,''],['Associates',rc('Associate'),''],['Housekeeping',rc('Housekeeping'),''],['Supervisors & TLs',rc('Supervisor')+rc('Team Leader'),''],['Removed',list.length-act.length,'bad']].map(([l,v,c])=>'<div class="kpi '+c+'"><div class="l">'+l+'</div><div class="v">'+v+'</div></div>').join('')+'</div>';
+  let k='<div class="kpis">'+[['Active',act.length,''],['Associates',rc('Associate'),''],['Housekeeping',rc('Housekeeping'),''],['Security',rc('Security'),''],['Supervisors & TLs',rc('Supervisor')+rc('Team Leader'),''],['Removed',list.length-act.length,'bad']].map(([l,v,c])=>'<div class="kpi '+c+'"><div class="l">'+l+'</div><div class="v">'+v+'</div></div>').join('')+'</div>';
   h=k+hc;
   h+='<div class="card"><div class="card-h"><div class="row" style="gap:8px">'+
     '<input class="inp" placeholder="Search name, agency, designation" value="'+esc(EMP.q)+'" oninput="EMP.q=this.value;empRerender()" style="width:230px"/>'+
@@ -205,11 +205,11 @@ function exportEmployees(){
 }
 
 // ─── headcount: by agency and by store (Employees tab) ───
-const HC_COLS=[['Associates',e=>roleOf(e.designation)==='Associate'],['Housekeeping',e=>roleOf(e.designation)==='Housekeeping'],['Sup & TL',e=>/Supervisor|Team Leader/.test(roleOf(e.designation))],...SHIFTS.map(s=>[SHIFT_LBL[s],e=>e.shift===s])];
+const HC_COLS=[['Associates',e=>roleOf(e.designation)==='Associate'],['Housekeeping',e=>roleOf(e.designation)==='Housekeeping'],['Security',e=>roleOf(e.designation)==='Security'],['Sup & TL',e=>/Supervisor|Team Leader/.test(roleOf(e.designation))],...SHIFTS.map(s=>[SHIFT_LBL[s],e=>e.shift===s])];
 function hcTable(title,sub,label,groups,act,exportFn){
-  const row=(l,L,mono)=>'<td'+(mono?' class="mono"':'')+'><b>'+esc(l)+'</b></td>'+HC_COLS.map(([,f],i)=>'<td class="n"'+(i===3?' style="border-left:1px solid var(--line)"':'')+'>'+L.filter(f).length+'</td>').join('')+'<td class="n" style="font-weight:700">'+L.length+'</td>';
-  return '<div class="card"><div class="card-h"><div><h3>'+title+'</h3><div class="sub">'+sub+'</div></div><button class="btn sm" onclick="'+exportFn+'()">Export CSV</button></div><div class="tw"><table class="t"><thead><tr><th>'+label+'</th>'+HC_COLS.map(([l],i)=>'<th class="n"'+(i===3?' style="border-left:1px solid var(--line)"':'')+'>'+l+'</th>').join('')+'<th class="n">Total</th></tr></thead><tbody>'+
-    (groups.length?groups.map(([k,L,lbl])=>'<tr>'+row(lbl||k,L,label==='Store')+'</tr>').join(''):'<tr><td colspan="8" class="empty">No employees yet</td></tr>')+'</tbody>'+(groups.length?'<tfoot><tr>'+row('Total',act)+'</tr></tfoot>':'')+'</table></div></div>';
+  const row=(l,L,mono)=>'<td'+(mono?' class="mono"':'')+'><b>'+esc(l)+'</b></td>'+HC_COLS.map(([,f],i)=>'<td class="n"'+(i===4?' style="border-left:1px solid var(--line)"':'')+'>'+L.filter(f).length+'</td>').join('')+'<td class="n" style="font-weight:700">'+L.length+'</td>';
+  return '<div class="card"><div class="card-h"><div><h3>'+title+'</h3><div class="sub">'+sub+'</div></div><button class="btn sm" onclick="'+exportFn+'()">Export CSV</button></div><div class="tw"><table class="t"><thead><tr><th>'+label+'</th>'+HC_COLS.map(([l],i)=>'<th class="n"'+(i===4?' style="border-left:1px solid var(--line)"':'')+'>'+l+'</th>').join('')+'<th class="n">Total</th></tr></thead><tbody>'+
+    (groups.length?groups.map(([k,L,lbl])=>'<tr>'+row(lbl||k,L,label==='Store')+'</tr>').join(''):'<tr><td colspan="9" class="empty">No employees yet</td></tr>')+'</tbody>'+(groups.length?'<tfoot><tr>'+row('Total',act)+'</tr></tfoot>':'')+'</table></div></div>';
 }
 function hcGroups(act,keyFn){const by={};act.forEach(e=>{const v=keyFn(e);(by[v]=by[v]||[]).push(e);});return Object.keys(by).map(k=>[k,by[k]]);}
 function headcountHtml(act,withStores){
@@ -253,9 +253,9 @@ function renderHeadcount(){
   const act=allEmps(stores).filter(e=>e.status!=='Removed');
   document.getElementById('mgHeadSub').textContent='Active employees · '+(fs?storeLabel(fs):'all stores');
   const by={};act.forEach(e=>{const v=e.vendor||'(No agency)';(by[v]=by[v]||[]).push(e);});
-  const cols=[['Associates',e=>roleOf(e.designation)==='Associate'],['Housekeeping',e=>roleOf(e.designation)==='Housekeeping'],['Sup & TL',e=>/Supervisor|Team Leader/.test(roleOf(e.designation))],...SHIFTS.map(s=>[SHIFT_LBL[s],e=>e.shift===s])];
-  const row=(l,L)=>'<td><b>'+esc(l)+'</b></td>'+cols.map(([,f],i)=>'<td class="n'+(i===2?'':'')+'"'+(i===3?' style="border-left:1px solid var(--line)"':'')+'>'+L.filter(f).length+'</td>').join('')+'<td class="n" style="font-weight:700">'+L.length+'</td>';
+  const cols=[['Associates',e=>roleOf(e.designation)==='Associate'],['Housekeeping',e=>roleOf(e.designation)==='Housekeeping'],['Security',e=>roleOf(e.designation)==='Security'],['Sup & TL',e=>/Supervisor|Team Leader/.test(roleOf(e.designation))],...SHIFTS.map(s=>[SHIFT_LBL[s],e=>e.shift===s])];
+  const row=(l,L)=>'<td><b>'+esc(l)+'</b></td>'+cols.map(([,f],i)=>'<td class="n'+(i===2?'':'')+'"'+(i===4?' style="border-left:1px solid var(--line)"':'')+'>'+L.filter(f).length+'</td>').join('')+'<td class="n" style="font-weight:700">'+L.length+'</td>';
   const vs=Object.keys(by).sort((a,b)=>by[b].length-by[a].length);
-  el.innerHTML='<thead><tr><th>Agency</th>'+cols.map(([l],i)=>'<th class="n"'+(i===3?' style="border-left:1px solid var(--line)"':'')+'>'+l+'</th>').join('')+'<th class="n">Total</th></tr></thead><tbody>'+
-    (vs.length?vs.map(v=>'<tr>'+row(v,by[v])+'</tr>').join(''):'<tr><td colspan="8" class="empty">No employees yet — upload a roster</td></tr>')+'</tbody>'+(vs.length?'<tfoot><tr>'+row('Total',act)+'</tr></tfoot>':'');
+  el.innerHTML='<thead><tr><th>Agency</th>'+cols.map(([l],i)=>'<th class="n"'+(i===4?' style="border-left:1px solid var(--line)"':'')+'>'+l+'</th>').join('')+'<th class="n">Total</th></tr></thead><tbody>'+
+    (vs.length?vs.map(v=>'<tr>'+row(v,by[v])+'</tr>').join(''):'<tr><td colspan="9" class="empty">No employees yet — upload a roster</td></tr>')+'</tbody>'+(vs.length?'<tfoot><tr>'+row('Total',act)+'</tr></tfoot>':'');
 }

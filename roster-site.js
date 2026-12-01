@@ -94,7 +94,7 @@ function renderToday(){
   if(locked) h+='<div class="row mb"><button class="btn" onclick="askPw(\'Editing a past day needs the admin password.\',()=>{ST.unlocked[ST.date]=true;renderToday();})">Unlock past day</button></div>';
   h+=shiftSummaryHtml(res.people,{key:'today|'+store+'|'+ST.date,isConf:p=>!!res.sc[p.shift],sub:fmtDate(ST.date)+' · present / absent update as you mark',statusFn:sh=>sh?(res.sc[sh]?'<span class="pill ok xs">Confirmed '+hm(res.sc[sh].at)+'</span>':'<span class="pill warn xs">Pending</span>'):''});
   const q=nk(ST.q),ppl=res.people.filter(p=>!q||nk(p.name).includes(q)||nk(p.vendor).includes(q));
-  const order={'Supervisor':0,'Team Leader':1,'Associate':2,'Housekeeping':3};
+  const order={'Supervisor':0,'Team Leader':1,'Associate':2,'Housekeeping':3,'Security':4};
   SHIFTS.forEach(sh=>{
     const all=res.people.filter(p=>p.shift===sh);if(!all.length) return;
     const g=ppl.filter(p=>p.shift===sh).sort((a,b)=>(order[a.role]-order[b.role])||a.name.localeCompare(b.name));

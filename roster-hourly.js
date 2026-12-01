@@ -26,7 +26,7 @@ function hrRows(){
 function renderHourly(){
   const el=document.getElementById('mgPaneHr');if(!el||el.hidden)return;
   const R=MG.hr=hrRows(),rows=R.rows.filter(r=>r.has),max=Math.max(1,...rows.flatMap(r=>r.cnt));
-  const roleL={Associate:'Associates','':'All roles',Lead:'Supervisors & TLs',Housekeeping:'Housekeeping'}[R.role]||R.role;
+  const roleL={Associate:'Associates','':'All roles',Lead:'Supervisors & TLs',Housekeeping:'Housekeeping',Security:'Security'}[R.role]||R.role;
   let h='<div class="card"><div class="card-h"><div><h3>'+esc(roleL)+' on floor per hour</h3><div class="sub">Week off excluded · a person counts in an hour when their shift covers the full hour · overnight hours count on the next day'+(R.byStore?' · one row per store':'')+'</div><div class="hr-lg"><span class="hi">High ≥80% of peak</span><span class="mid">Normal</span><span class="thin">Thin &lt;55%</span><span class="z">Nobody</span></div></div>'+
     '<div class="row" style="gap:8px"><div class="vsw"><button onclick="hrWeek(-7)">‹ Week</button><button onclick="hrWeek(7)">Week ›</button></div><div class="vsw">'+[['plan','Rostered'],['act','Actual']].map(([v,l])=>'<button class="'+(HR.mode===v?'on':'')+'" onclick="HR.mode=\''+v+'\';HR.sel=null;renderHourly()">'+l+'</button>').join('')+'</div><button class="btn sm" onclick="exportHourly()">Export CSV</button></div></div>';
   if(!rows.length){el.innerHTML=h+'<div class="empty">No roster in this range.</div></div>';return;}

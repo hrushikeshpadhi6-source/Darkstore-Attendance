@@ -52,8 +52,8 @@ const nk=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
 const sid=s=>String(s||'').trim().replace(/[\/#\[\]\.]/g,'-');
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const tmo=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms||8000))]);
-function roleOf(desig){const d=nk(desig);if(/supervisor/.test(d))return 'Supervisor';if(/team\s*lead|^tl$/.test(d))return 'Team Leader';if(/house\s*-?\s*keep|cleaner/.test(d))return 'Housekeeping';return 'Associate';}
-function normDesig(d){d=String(d||'').trim();if(/^warehouse\s+associate$/i.test(d))return 'Warehouse Assistant';if(/^house\s*-?\s*keep(ing|er)?$/i.test(d))return 'Housekeeping';if(/^(tl|team\s*lead(er)?)$/i.test(d))return 'Team Leader';return d||'Associate';}
+function roleOf(desig){const d=nk(desig);if(/supervisor/.test(d))return 'Supervisor';if(/team\s*lead|^tl$/.test(d))return 'Team Leader';if(/house\s*-?\s*keep|cleaner/.test(d))return 'Housekeeping';if(/security|guard/.test(d))return 'Security';return 'Associate';}
+function normDesig(d){d=String(d||'').trim();if(/^warehouse\s+associate$/i.test(d))return 'Warehouse Assistant';if(/^house\s*-?\s*keep(ing|er)?$/i.test(d))return 'Housekeeping';if(/^(tl|team\s*lead(er)?)$/i.test(d))return 'Team Leader';if(/^(security(\s*guard)?|guard)$/i.test(d))return 'Security';return d||'Associate';}
 // one spelling per agency: Al Mahir / Al Maahir / almahir → "Al Mahir"; Flexi talent / flexitalent → "Flexi Talent"
 function normVendor(v){v=String(v||'').trim();const k=v.toLowerCase().replace(/[^a-z]/g,'');if(!k)return '';if(/ma+h+i+r/.test(k))return 'Al Mahir';if(/flexi/.test(k))return 'Flexi Talent';if(/^amgl/.test(k))return 'AM Global';if(/^ea?[sz]+y?bu+z+/.test(k))return 'EzyBuzz';return v;}
 function fixVendors(o){if(o&&Array.isArray(o.rows))o.rows.forEach(x=>{if('vendor' in x)x.vendor=normVendor(x.vendor);});if(o&&Array.isArray(o.people))o.people.forEach(x=>{if(x&&'vendor' in x)x.vendor=normVendor(x.vendor);});if(o&&Array.isArray(o.list))o.list.forEach(x=>{if('vendor' in x)x.vendor=normVendor(x.vendor);});return o;}
