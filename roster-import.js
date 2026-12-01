@@ -109,7 +109,9 @@ async function impFile(file,id){
     const e=(RD.emps[p.store]||[]).find(x=>nk(x.name)===nk(p.name));
     const inRoster=Object.values(RD.rosters).some(r=>r&&r.store===p.store&&r.rows&&r.rows.some(y=>nk(y.name)===nk(p.name)));
     const ds=Object.keys(p.cells).sort();
-    if(!e&&!inRoster) fresh.push({name:p.name,store:p.store,designation:normDesig(p.desig||'Associate'),vendor:normVendor(p.vendor),defShift:p.shift||'DAY',joinDate:ds[0]});
+    if(!e&&!inRoster){
+      if(!agencyOf(p.vendor)){ignored.push(p.name+' (new name, agency '+(p.vendor?'"'+p.vendor+'" not in the list':'missing')+')');return;}
+      fresh.push({name:p.name,store:p.store,designation:normDesig(p.desig||'Associate'),vendor:agencyOf(p.vendor),defShift:p.shift||'DAY',joinDate:ds[0]});}
     ds.forEach(d=>{
       if(d>t){skipped.future++;return;}
       if(e&&e.status==='Removed'&&e.removedAt&&d>e.removedAt.slice(0,10)){skipped.removed++;return;}
@@ -127,7 +129,7 @@ function impPreviewHtml(P){
   let h='<div class="card-b">';
   h+='<div class="note '+(P.changes.length?'warn':'ok')+'" style="margin-bottom:10px"><b>'+esc(mo)+' · '+P.people+' people read · '+P.changes.length+' change(s) to save</b>'+(P.stores.length&&!impScope()?' · '+esc(P.stores.join(', ')):'')+'</div>';
   if(P.fresh.length) h+='<div class="note" style="margin-bottom:8px"><b>'+P.fresh.length+' new name(s)</b> not in this store yet, they will be added to the employee list and roster: '+esc(P.fresh.map(x=>x.name).join(', '))+'. Check the spelling matches if they already exist.</div>';
-  if(P.ignored.length) h+='<div class="note warn" style="margin-bottom:8px"><b>'+P.ignored.length+' row(s) ignored</b> (other store or no store code): '+esc(P.ignored.slice(0,10).join(', '))+(P.ignored.length>10?'…':'')+'</div>';
+  if(P.ignored.length) h+='<div class="note warn" style="margin-bottom:8px"><b>'+P.ignored.length+' row(s) ignored</b>: '+esc(P.ignored.slice(0,10).join(', '))+(P.ignored.length>10?'…':'')+'</div>';
   if(P.bad.length) h+='<div class="note bad" style="margin-bottom:8px"><b>'+P.bad.length+' cell(s) not understood</b> and left as they are (use P, A or WO): '+esc(P.bad.slice(0,8).join('; '))+(P.bad.length>8?'…':'')+'</div>';
   if(P.skipped.future||P.skipped.removed) h+='<div class="note" style="margin-bottom:8px">Skipped: '+(P.skipped.future?P.skipped.future+' future date cell(s)':'')+(P.skipped.future&&P.skipped.removed?', ':'')+(P.skipped.removed?P.skipped.removed+' cell(s) after a removal date':'')+'.</div>';
   if(P.changes.length){

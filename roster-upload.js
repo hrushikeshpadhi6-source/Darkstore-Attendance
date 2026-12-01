@@ -171,11 +171,11 @@ async function onRosterFile(file){
       if(!shift) errs.push('Shift missing — use DAY, EVENING or NIGHT');
       const k=nk(name);if(seen[k])errs.push('Duplicate of row '+seen[k]);else seen[k]=hi+ri+2;
       const blank=dcols.filter(d=>!cells[d.date]).length;if(blank&&!errs.length)warns.push(blank+' blank day(s) — not on roster those days');
-      if(!g('vendor'))warns.push('No agency');
+      if(!g('vendor'))errs.push('Agency missing, it is required');else if(!agencyOf(g('vendor')))errs.push('Agency "'+g('vendor')+'" is not in the agency list');
       if(dcols.length>=7){const offs=Object.values(cells).filter(c=>c&&c.off).length;if(offs===0)warns.push('No week off in this week');else if(offs>1)warns.push(offs+' week offs in this week — normally 1');}
       const sc=g('store').toUpperCase();if(sc&&sc!==SESSION.store)errs.push('Store code '+sc+' — you are logged in as '+SESSION.store);
       const jd=(dcols.find(d=>cells[d.date])||{}).date||'';
-      rows.push({line:hi+ri+2,person:{name,designation:normDesig(g('designation')),vendor:normVendor(g('vendor')),defShift:shift,weekOff:wo==='None'?'':wo,start,end,joinDate:jd},cells,errs,warns});
+      rows.push({line:hi+ri+2,person:{name,designation:normDesig(g('designation')),vendor:agencyOf(g('vendor'))||normVendor(g('vendor')),defShift:shift,weekOff:wo==='None'?'':wo,start,end,joinDate:jd},cells,errs,warns});
     });
     if(!rows.length) throw new Error('No people found under the Name column');
     ST.preview={file:file.name,dates:dcols.map(d=>d.date),rows};ST.edit=null;renderRoster();
@@ -259,7 +259,7 @@ function addPersonForm(){
   document.getElementById('addForm').innerHTML='<div class="card-b row" style="border-bottom:1px solid var(--line)">'+
     '<label class="fld">Name<input class="inp" id="apName"/></label>'+
     '<label class="fld">Designation<select class="sel" id="apDesig"><option>Associate</option><option>Housekeeping</option><option>Security</option></select></label>'+
-    '<label class="fld">Agency<input class="inp" id="apVendor" style="width:120px"/></label>'+
+    '<label class="fld">Agency *<select class="sel" id="apVendor"><option value="">Select agency</option>'+agencyList().map(x=>'<option>'+esc(x)+'</option>').join('')+'</select></label>'+
     '<label class="fld">Shift<select class="sel" id="apShift">'+SHIFTS.map(s=>'<option value="'+s+'">'+SHIFT_LBL[s]+'</option>').join('')+'</select></label>'+
     '<label class="fld">Start<input class="inp" id="apStart" placeholder="8:00 AM" style="width:90px"/></label>'+
     '<label class="fld">End<input class="inp" id="apEnd" placeholder="5:00 PM" style="width:90px"/></label>'+
@@ -271,6 +271,7 @@ function addPersonForm(){
 async function addPerson(){
   const g=id=>document.getElementById(id).value.trim();
   const name=g('apName').replace(/\s+/g,' ');if(!name){toast('Enter a name',true);return;}
+  if(!agencyOf(g('apVendor'))){toast('Pick the agency, it is required',true);return;}
   if(elsewhereBlock(activeElsewhere(SESSION.store,[name])))return;
   const join=g('apJoin')||todayIso(),store=SESSION.store,vd=viewDates();
   if(join>vd[6]){toast('Joining date is after the days shown',true);return;}
@@ -281,7 +282,7 @@ async function addPerson(){
   const all=rangeDates(join,lastD),ds=all.filter(d=>editable(d)),noRoster=all.filter(d=>!rowsFor(d)).length;
   if(!ds.length){toast('No saved roster from '+fmtShort(join)+' — upload a roster first',true);return;}
   const start=g('apStart'),end=g('apEnd'),wo=g('apWo');
-  const person={name,designation:g('apDesig'),vendor:g('apVendor'),defShift:g('apShift'),weekOff:wo,start,end,joinDate:join};
+  const person={name,designation:normDesig(g('apDesig')),vendor:agencyOf(g('apVendor')),defShift:g('apShift'),weekOff:wo,start,end,joinDate:join};
   let added=0;
   ds.forEach(d=>{const r=ensureEdit(d);if(r.some(y=>nk(y.name)===nk(name)))return;
     r.push(Object.assign({},person,{shift:person.defShift,off:wo===dayName(d),time:wo===dayName(d)?'':(start&&end?start+' - '+end:'')}));added++;});

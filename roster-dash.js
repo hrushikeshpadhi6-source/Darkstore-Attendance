@@ -7,6 +7,7 @@ function mgTab(t){
   document.getElementById('mgFilterCard').hidden=!(t==='ov'||t==='an'||t==='hr');
   ['mgFrom','mgTo'].forEach(id=>{const e=document.getElementById(id);if(t==='hr')e.removeAttribute('max');else{e.max=todayIso();if(e.value>e.max)e.value=e.max;}});
   if(t==='hr'&&window.hrEnter)hrEnter();
+  if(t==='st'&&window.agRender)agRender();
   if(t==='emp')renderEmployees('mgPaneEmp',null);else if(t==='ot')otEnter();else renderMgr();
 }
 
@@ -288,3 +289,23 @@ function exportDetail(){
 }
 
 boot();
+
+// ─── Agencies (Operations Overview > Stores): the fixed list used everywhere an agency is picked ───
+function agRender(){
+  const el=document.getElementById('mgAg');if(!el)return;
+  const L=agencyList(),used=a=>Object.values(RD.emps||{}).flat().filter(e=>e.status!=='Removed'&&agKey(e.vendor)===agKey(a)).length;
+  el.innerHTML='<div class="card"><div class="card-h"><div><h3>Agencies</h3><div class="sub">Only these can be picked when adding people or uploading a roster. Adding or removing needs the admin password.'+(RD.agencies&&RD.agencies.length?'':' Showing the agencies already in use until you save the list.')+'</div></div></div>'+
+    '<div class="tw"><table class="t"><thead><tr><th>Agency</th><th class="n">Active people</th><th></th></tr></thead><tbody>'+
+    (L.length?L.map(a=>'<tr><td><b>'+esc(a)+'</b></td><td class="n">'+used(a)+'</td><td style="text-align:right"><button class="btn ghost sm" style="color:var(--bad)" onclick="agDel(\''+esc(a).replace(/'/g,"\\'")+'\')">Remove</button></td></tr>').join(''):'<tr><td colspan="3" class="empty">No agencies yet</td></tr>')+
+    '</tbody></table></div><div class="card-b row"><label class="fld">New agency<input class="inp" id="agNew" placeholder="Agency name"/></label><button class="btn pri" onclick="agAdd()">Add agency</button></div></div>';
+}
+function agAdd(){
+  const v=(document.getElementById('agNew').value||'').replace(/\s+/g,' ').trim();if(!v){toast('Type the agency name',true);return;}
+  if(agencyList().some(a=>agKey(a)===agKey(v))){toast(v+' is already in the list',true);return;}
+  askPw('Adding an agency needs the admin password.',async()=>{try{await saveAgencies(agencyList().concat([v]));toast(v+' added');agRender();}catch(e){toast('Save failed: '+e.message,true);}});
+}
+function agDel(a){
+  const n=Object.values(RD.emps||{}).flat().filter(e=>e.status!=='Removed'&&agKey(e.vendor)===agKey(a)).length;
+  if(!confirm('Remove '+a+' from the agency list?'+(n?'\n\n'+n+' active people are still with this agency. They stay as they are, but '+a+' can no longer be picked for new people.':'')))return;
+  askPw('Removing an agency needs the admin password.',async()=>{try{await saveAgencies(agencyList().filter(x=>x!==a));toast(a+' removed from the list');agRender();}catch(e){toast('Save failed: '+e.message,true);}});
+}

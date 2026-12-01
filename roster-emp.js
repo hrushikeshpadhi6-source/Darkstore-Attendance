@@ -50,8 +50,8 @@ function empForm(store,key){
   document.getElementById('empForm').innerHTML='<div class="card-b" style="border-bottom:1px solid var(--line);background:var(--card2)"><div style="font-weight:700;margin-bottom:10px">'+(e?'Edit '+esc(e.name):'Add employee')+'</div><div class="row">'+
     (EMP.scope?'':'<label class="fld">Store'+sel('efStore',storeList().map(c=>[c,c]),EMP.form.store||storeList()[0])+'</label>')+
     '<label class="fld">Name<input class="inp" id="efName" value="'+v('name')+'"'+(e?' readonly style="background:var(--card2)"':'')+'/></label>'+
-    '<label class="fld">Designation<input class="inp" id="efDesig" list="efDesigs" value="'+(e?v('designation'):'Associate')+'" style="width:150px"/><datalist id="efDesigs">'+DESIGS.map(d=>'<option>'+d+'</option>').join('')+'</datalist></label>'+
-    '<label class="fld">Agency<input class="inp" id="efVendor" list="efVendors" value="'+v('vendor')+'" style="width:130px"/><datalist id="efVendors">'+vendorsKnown().map(x=>'<option>'+esc(x)+'</option>').join('')+'</datalist></label>'+
+    '<label class="fld">Designation'+sel('efDesig',DESIGS.map(d=>[d,d]),e?normDesig(e.designation):'Associate')+'</label>'+
+    '<label class="fld">Agency *'+sel('efVendor',[['','Select agency'],...agencyList().map(x=>[x,x])],e?agencyOf(e.vendor):'')+'</label>'+
     '<label class="fld">Shift'+sel('efShift',SHIFTS.map(s=>[s,SHIFT_LBL[s]]),e?e.shift:'DAY')+'</label>'+
     '<label class="fld">Start<input class="inp" id="efStart" value="'+v('start')+'" placeholder="8:00 AM" style="width:90px"/></label>'+
     '<label class="fld">End<input class="inp" id="efEnd" value="'+v('end')+'" placeholder="5:00 PM" style="width:90px"/></label>'+
@@ -71,7 +71,8 @@ async function empSave(){
   const start=g('efStart'),end=g('efEnd');
   if((start&&parseHour(start)==null)||(end&&parseHour(end)==null)){toast('Timing like 8:00 AM',true);return;}
   const old=EMP.form.key?(RD.emps[store]||[]).find(x=>nk(x.name)===EMP.form.key):null;
-  const f={designation:normDesig(g('efDesig')),vendor:normVendor(g('efVendor')),shift:g('efShift'),start,end,weekOff:g('efWo'),joinDate:g('efJoin')||(old&&old.joinDate)||todayIso()};
+  if(!agencyOf(g('efVendor'))){toast('Pick the agency, it is required',true);return;}
+  const f={designation:normDesig(g('efDesig')),vendor:agencyOf(g('efVendor')),shift:g('efShift'),start,end,weekOff:g('efWo'),joinDate:g('efJoin')||(old&&old.joinDate)||todayIso()};
   const pastBox=document.getElementById(EMP.form.key?'efPast':'efRoster'),fillPast=!!(pastBox&&pastBox.checked)&&f.joinDate<todayIso();
   if(fillPast&&!ST.unlocked.rosterPast){askPw('Adding '+name+' to past days from '+fmtDate(f.joinDate)+' needs the admin password.',()=>{ST.unlocked.rosterPast=true;empSave();});return;}
   const list=JSON.parse(JSON.stringify(RD.emps[store]||[])),key=EMP.form.key,now=new Date().toISOString(),by=SESSION.type==='mgr'?'Admin':SESSION.store;

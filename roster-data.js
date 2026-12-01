@@ -55,10 +55,11 @@ const tmo=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms||8000
 function roleOf(desig){const d=nk(desig);if(/supervisor/.test(d))return 'Supervisor';if(/team\s*lead|^tl$/.test(d))return 'Team Leader';if(/house\s*-?\s*keep|cleaner/.test(d))return 'Housekeeping';if(/security|guard/.test(d))return 'Security';return 'Associate';}
 // Supervisors and Team Leaders are no longer tracked: hidden from attendance, reports, roster and employee views (data is kept)
 const isLeadDesig=d=>/^(Supervisor|Team Leader)$/.test(roleOf(d));
-function normDesig(d){d=String(d||'').trim();if(/^warehouse\s+associate$/i.test(d))return 'Warehouse Assistant';if(/^house\s*-?\s*keep(ing|er)?$/i.test(d))return 'Housekeeping';if(/^(tl|team\s*lead(er)?)$/i.test(d))return 'Team Leader';if(/^(security(\s*guard)?|guard)$/i.test(d))return 'Security';return d||'Associate';}
+function normDesig(d){const r=roleOf(d);return r==='Housekeeping'||r==='Security'||r==='Supervisor'||r==='Team Leader'?r:'Associate';} // Warehouse Assistant, Picker, ICQA, any case -> Associate
+function normDesigOld(d){d=String(d||'').trim();if(/^warehouse\s+associate$/i.test(d))return 'Warehouse Assistant';if(/^house\s*-?\s*keep(ing|er)?$/i.test(d))return 'Housekeeping';if(/^(tl|team\s*lead(er)?)$/i.test(d))return 'Team Leader';if(/^(security(\s*guard)?|guard)$/i.test(d))return 'Security';return d||'Associate';}
 // one spelling per agency: Al Mahir / Al Maahir / almahir → "Al Mahir"; Flexi talent / flexitalent → "Flexi Talent"
 function normVendor(v){v=String(v||'').trim();const k=v.toLowerCase().replace(/[^a-z]/g,'');if(!k)return '';if(/ma+h+i+r/.test(k))return 'Al Mahir';if(/flexi/.test(k))return 'Flexi Talent';if(/^amgl/.test(k))return 'AM Global';if(/^ea?[sz]+y?bu+z+/.test(k))return 'EzyBuzz';return v;}
-function fixVendors(o){if(o&&Array.isArray(o.rows))o.rows.forEach(x=>{if('vendor' in x)x.vendor=normVendor(x.vendor);});if(o&&Array.isArray(o.people))o.people.forEach(x=>{if(x&&'vendor' in x)x.vendor=normVendor(x.vendor);});if(o&&Array.isArray(o.list))o.list.forEach(x=>{if('vendor' in x)x.vendor=normVendor(x.vendor);});return o;}
+function fixVendors(o){const f=x=>{if(!x)return;if('vendor' in x)x.vendor=normVendor(x.vendor);if('designation' in x)x.designation=normDesig(x.designation);};if(o&&Array.isArray(o.rows))o.rows.forEach(f);if(o&&Array.isArray(o.people))o.people.forEach(f);if(o&&Array.isArray(o.list))o.list.forEach(f);return o;}
 function normDay(s){const t=nk(s);if(!t)return '';if(/^(none|no|nil|-|na|n\/a)$/.test(t))return 'None';return DAYS.find(d=>d.toLowerCase().startsWith(t.slice(0,3)))||'';}
 function normShift(s){const t=nk(s).replace(/\s*shift$/,'');if(/^(day|morning|morn|general|gen|a)$/.test(t))return 'DAY';if(/^(evening|eve|afternoon|mid|b)$/.test(t))return 'EVENING';if(/^(night|c)$/.test(t))return 'NIGHT';return null;}
 function parseHour(s){
@@ -83,6 +84,7 @@ async function rdInit(){
   await Promise.all([
     tmo(db.collection('meta').doc('auth').get(),9000).then(d=>{if(d&&d.exists)RD.auth=d.data();}).catch(()=>{}),
     tmo(db.collection('meta').doc('sitePins').get(),9000).then(d=>{if(d){pinsRead=true;RD.pins=Object.assign({},BASE_PINS,(d.exists&&d.data().pins)||{});}else RD.pins=Object.assign({},BASE_PINS);}).catch(()=>{RD.pins=Object.assign({},BASE_PINS);}),
+    tmo(db.collection('meta').doc('agencies').get(),9000).then(d=>{if(d&&d.exists)RD.agencies=(d.data().list||[]).filter(Boolean);}).catch(()=>{}),
     tmo(db.collection('meta').doc('stores').get(),9000).then(d=>{if(d){storesRead=true;storesDoc=d.exists?d.data().stores:null;}}).catch(()=>{})
   ]);
   if(!Object.keys(RD.pins).length) RD.pins=Object.assign({},BASE_PINS);
@@ -184,6 +186,16 @@ async function syncRosterRemovals(stores){
   }
   return n;
 }
+// ─── Agencies: a fixed list. Saved in meta/agencies; until that is set, the agencies already in use ───
+function agencyList(){
+  const s=RD.agencies&&RD.agencies.length?RD.agencies:[...new Set(Object.values(RD.emps||{}).flat().map(e=>normVendor(e.vendor)).filter(Boolean))];
+  return [...new Set(s)].sort((a,b)=>a.localeCompare(b));
+}
+const agKey=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+// The agency as written in the list (any case / spacing), or '' when it is missing or not in the list
+function agencyOf(v){const n=normVendor(v);if(!n)return '';return agencyList().find(a=>agKey(a)===agKey(n))||'';}
+async function saveAgencies(list){RD.agencies=[...new Set(list.map(x=>String(x).trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  return await safeCommit(db.collection('meta').doc('agencies').set({list:RD.agencies,updatedAt:new Date().toISOString()}),8000,'Agency list save');}
 // One person, one store: names that are still Active in another store (names already in this store are fine)
 function activeElsewhere(store,names){
   const here=new Set((RD.emps[store]||[]).map(e=>nk(e.name))),out=[],seen=new Set();
