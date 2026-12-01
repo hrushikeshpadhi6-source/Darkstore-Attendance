@@ -187,6 +187,7 @@ function renderHist(){
     h+='<tr class="click" onclick="ST.date=\''+d+'\';loadMarks();siteTab(\'today\')"><td>'+fmtDate(d)+'</td><td>'+dayName(d).slice(0,3)+'</td><td>'+st+'</td>'+
       (r.hasRoster?'<td class="n">'+t.total+'</td><td class="n wo">'+t.weekOff+'</td><td class="n ok">'+t.present+'</td><td class="n bad">'+t.absent+'</td><td class="n sick">'+t.sick+'</td><td class="n">'+pctTxt(t.absPct)+'</td>':'<td colspan="6"></td>')+'</tr>';
   }
-  document.getElementById('stHist').innerHTML=h+'</tbody></table></div></div>';
+  document.getElementById('stHist').innerHTML='<div id="impSite"></div>'+h+'</tbody></table></div></div>';
+  if(window.impRender)impRender('impSite'); // upload attendance sheet (fix a month from Excel)
   document.getElementById('stFoot').hidden=true;
 }

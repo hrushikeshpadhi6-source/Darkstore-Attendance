@@ -240,7 +240,7 @@ async function writeAttendanceXlsx(list,dates,title,name){
   const fixed=['#','Emp ID','Store Code','Site','Name','Designation','Agency','Shift','Joining Date','Status'],sum=['Working Days (P)','Absent (A)','Sick Leave (SL)','Week Off (WO)','Pending','Absent %'];
   const nF=fixed.length,nD=dates.length,nC=nF+nD+sum.length;
   const dh=d=>{const x=dOf(d);return (title?String(x.getDate()):pad(x.getDate())+'-'+MON3[x.getMonth()])+'\n'+dayName(d).slice(0,3);};
-  const st=document.getElementById('mgSite').value;
+  const st=(SESSION&&SESSION.type==='site')?SESSION.store:document.getElementById('mgSite').value;
   const thin={style:'thin',color:{argb:'FFD0D7E2'}},box={top:thin,left:thin,bottom:thin,right:thin};
   const fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:'FF'+c}});
   // row 1: title

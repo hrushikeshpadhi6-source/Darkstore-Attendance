@@ -231,7 +231,8 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}
 <div class="card"><div class="card-h"><div><h3>Store-wise</h3><div class="sub">Click a store to see everyone's status</div></div><button class="btn sm" onclick="exportStore()">Export Excel</button></div><div class="tw"><table class="t" id="mgStore"></table></div></div>
 <div class="card"><div class="card-h"><div><h3>Agency-wise</h3><div class="sub">Absenteeism by agency</div></div><button class="btn sm" onclick="exportVendor()">Export CSV</button></div><div class="tw"><table class="t" id="mgVendor"></table></div></div>
 
-<div class="card"><div class="card-h"><div><h3>Attendance sheet</h3><div class="sub">Date-wise P / A / SL / WO per person for the selected range, with totals</div></div><div class="row" style="gap:8px"><button class="btn sm" onclick="exportSheet()">Selected range</button><input class="inp" type="month" id="mgMonth" style="padding:5px 8px;font-size:12px"/><button class="btn pri sm" onclick="exportMonth()">Download month</button></div></div></div>
+<div class="card"><div class="card-h"><div><h3>Attendance sheet</h3><div class="sub">Date-wise P / A / SL / WO per person for the selected range, with totals</div></div><div class="row" style="gap:8px"><button class="btn sm" onclick="exportSheet()">Selected range</button><input class="inp" type="month" id="mgMonth" style="padding:5px 8px;font-size:12px"/><button class="btn pri sm" onclick="exportMonth()">Download month</button><button class="btn sm" onclick="impRender('impMgr')">Upload sheet</button></div></div></div>
+<div id="impMgr"></div>
 <div class="card"><div class="card-h"><div><h3>Full export</h3><div class="sub">Every person, every day in the selected range</div></div><button class="btn sm" onclick="exportDetail()">Download detailed CSV</button></div></div>
 </div>
 <div id="mgPaneAn" hidden></div>
@@ -258,12 +259,13 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}
 
 <script src="roster-data.js?v=1796130000000"></script>
 <script src="roster-summary.js?v=1793715000000"></script>
-<script src="roster-site.js?v=1796130000000"></script>
+<script src="roster-site.js?v=1796150000000"></script>
 <script src="roster-upload.js?v=1796130000000"></script>
 <script src="roster-emp.js?v=1796140000000"></script>
 <script src="roster-analysis.js?v=1793500000000"></script>
-<script src="roster-dash.js?v=1796130000000"></script>
+<script src="roster-dash.js?v=1796150000000"></script>
 <script src="roster-hourly.js?v=1796130000000"></script>
 <script src="roster-ot.js?v=1795870000000"></script>
+<script src="roster-import.js?v=1796150000000"></script>
 </body>
 </html>
