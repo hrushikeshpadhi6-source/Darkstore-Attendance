@@ -20,7 +20,7 @@ function otPeople(){
   const r=getRoster(OT.store,OT.date),m=new Map();
   empsOf(OT.store).forEach(e=>m.set(nk(e.name),{name:e.name,designation:e.designation||'',vendor:e.vendor||''}));
   if(r)r.rows.forEach(x=>{if(!m.has(nk(x.name)))m.set(nk(x.name),{name:x.name,designation:x.designation||'',vendor:x.vendor||''});});
-  return [...m.values()].sort((a,b)=>a.name.localeCompare(b.name));
+  return [...m.values()].filter(p=>!isLeadDesig(p.designation)).sort((a,b)=>a.name.localeCompare(b.name)); // Sup / TL not tracked
 }
 function renderOt(){
   const el=document.getElementById('mgPaneOt');if(!el)return;

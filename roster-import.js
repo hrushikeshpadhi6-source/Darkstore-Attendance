@@ -20,13 +20,13 @@ function impShift(v){const s=String(v||'').trim().toUpperCase();if(SHIFTS.includ
 function impRender(id){
   id=id||IMP.el;const el=document.getElementById(id);if(!el)return;IMP.el=id;
   const t=todayIso(),m=IMP.month||t.slice(0,7),P=IMP.parsed&&IMP.parsed.el===id?IMP.parsed:null;
-  let h='<div class="card"><div class="card-h"><div><h3>Upload attendance sheet</h3><div class="sub">Fix a month from Excel. Same layout as the month download: one row per person, P / A / SL / WO under each date. Leave a cell blank, - or N/A to keep it as it is.</div></div>'+
+  let h='<div class="card"><div class="card-h"><div><h3>Upload attendance sheet</h3><div class="sub">Fix a month from Excel. Same layout as the month download: one row per person, P / A / WO under each date. Leave a cell blank, - or N/A to keep it as it is.</div></div>'+
     '<div class="row" style="gap:8px"><input class="inp" type="month" id="'+id+'M" value="'+m+'" max="'+t.slice(0,7)+'" onchange="IMP.month=this.value" style="padding:5px 8px;font-size:12px"/>'+
     '<button class="btn sm" onclick="impSample(\''+id+'\')">Download sample</button>'+
     '<label class="btn pri sm" style="cursor:pointer">Choose file<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="impFile(this.files[0],\''+id+'\');this.value=\'\'"/></label></div></div>';
   if(IMP.busy) h+='<div class="card-b"><span class="spin"></span> Saving… '+esc(IMP.prog)+' · keep this page open</div>';
   else if(P) h+=impPreviewHtml(P);
-  else h+='<div class="card-b" style="font-size:13px;color:var(--ink2)">1. Pick the month and press <b>Download sample</b>. 2. Correct the P / A / SL / WO cells in Excel. 3. Press <b>Choose file</b>, check the changes, then <b>Confirm upload</b>.</div>';
+  else h+='<div class="card-b" style="font-size:13px;color:var(--ink2)">1. Pick the month and press <b>Download sample</b>. 2. Correct the P / A / WO cells in Excel. 3. Press <b>Choose file</b>, check the changes, then <b>Confirm upload</b>.</div>';
   el.innerHTML=h+'</div>';
 }
 
@@ -128,7 +128,7 @@ function impPreviewHtml(P){
   h+='<div class="note '+(P.changes.length?'warn':'ok')+'" style="margin-bottom:10px"><b>'+esc(mo)+' · '+P.people+' people read · '+P.changes.length+' change(s) to save</b>'+(P.stores.length&&!impScope()?' · '+esc(P.stores.join(', ')):'')+'</div>';
   if(P.fresh.length) h+='<div class="note" style="margin-bottom:8px"><b>'+P.fresh.length+' new name(s)</b> not in this store yet, they will be added to the employee list and roster: '+esc(P.fresh.map(x=>x.name).join(', '))+'. Check the spelling matches if they already exist.</div>';
   if(P.ignored.length) h+='<div class="note warn" style="margin-bottom:8px"><b>'+P.ignored.length+' row(s) ignored</b> (other store or no store code): '+esc(P.ignored.slice(0,10).join(', '))+(P.ignored.length>10?'…':'')+'</div>';
-  if(P.bad.length) h+='<div class="note bad" style="margin-bottom:8px"><b>'+P.bad.length+' cell(s) not understood</b> and left as they are (use P, A, SL or WO): '+esc(P.bad.slice(0,8).join('; '))+(P.bad.length>8?'…':'')+'</div>';
+  if(P.bad.length) h+='<div class="note bad" style="margin-bottom:8px"><b>'+P.bad.length+' cell(s) not understood</b> and left as they are (use P, A or WO): '+esc(P.bad.slice(0,8).join('; '))+(P.bad.length>8?'…':'')+'</div>';
   if(P.skipped.future||P.skipped.removed) h+='<div class="note" style="margin-bottom:8px">Skipped: '+(P.skipped.future?P.skipped.future+' future date cell(s)':'')+(P.skipped.future&&P.skipped.removed?', ':'')+(P.skipped.removed?P.skipped.removed+' cell(s) after a removal date':'')+'.</div>';
   if(P.changes.length){
     const L=P.changes.slice().sort((a,b)=>a.store.localeCompare(b.store)||a.name.localeCompare(b.name)||a.date.localeCompare(b.date));

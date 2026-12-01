@@ -69,7 +69,7 @@ function continueRoster(until){
   renderRoster();toast('Roster filled for '+n+' day(s)'+(span.length>7?' up to '+fmtShort(span[span.length-1]):'')+(added?' · '+added+' missing people added':'')+(newcomers?' · '+newcomers+' new joiner place(s) added':'')+(fwd?' · '+fwd+' from the next week':'')+(near?' · '+near+' from the nearest day':'')+' — check and press Save changes');
 }
 // Active employees who should be working on day d (joined on or before d, not removed)
-function activeOn(store,d){return (RD.emps[store]||[]).filter(e=>e.status!=='Removed'&&(!e.joinDate||e.joinDate<=d));}
+function activeOn(store,d){return (RD.emps[store]||[]).filter(e=>e.status!=='Removed'&&!isLeadDesig(e.designation)&&(!e.joinDate||e.joinDate<=d));}
 // A roster row for an employee on day d, from their usual shift / timing / week off
 function empRow(e,d){const off=!!e.weekOff&&e.weekOff===dayName(d);return {name:e.name,designation:e.designation,vendor:e.vendor,defShift:e.shift||'DAY',shift:e.shift||'DAY',weekOff:e.weekOff||'',start:e.start||'',end:e.end||'',joinDate:e.joinDate||'',off,time:off?'':(e.start&&e.end?e.start+' - '+e.end:'')};}
 // Active employees missing from today's / later roster days in view: [{e,days:[…]}] (past days: use Edit > joining date)
@@ -94,7 +94,7 @@ function downloadTemplate(){
   else{
     const st=empsOf(store);
     people=st.length?st.map(e=>({name:e.name,designation:e.designation,vendor:e.vendor||'',shift:e.shift||'',weekOff:e.weekOff||'',start:e.start||'',end:e.end||''}))
-      :[{name:'GWC',designation:'Supervisor',vendor:'GWC',shift:'DAY',weekOff:'Sunday',start:'8:00 AM',end:'5:00 PM'}];
+      :[{name:'Sample Name',designation:'Associate',vendor:'',shift:'DAY',weekOff:'Sunday',start:'8:00 AM',end:'5:00 PM'}];
   }
   const rows=people.map((p,i)=>{
     const def=p.start&&p.end?p.start+' - '+p.end:'';
@@ -213,7 +213,7 @@ function savePreview(){
 // ─── grid view + edit ───
 function gridHtml(dates){
   const store=SESSION.store,ppl=new Map();
-  dates.forEach(d=>(rowsFor(d)||[]).forEach(x=>{if(!ppl.has(nk(x.name)))ppl.set(nk(x.name),x);}));
+  dates.forEach(d=>(rowsFor(d)||[]).forEach(x=>{if(!isLeadDesig(x.designation)&&!ppl.has(nk(x.name)))ppl.set(nk(x.name),x);}));
   if(!ppl.size) return '<div class="card"><div class="empty">No roster saved for these dates yet.</div></div>';
   const dirty=ST.edit&&Object.keys(ST.edit).length,em=new Map(empsOf(store,true).map(e=>[nk(e.name),e]));
   const na=(p,d)=>{const e=em.get(nk(p.name)),j=(e&&e.joinDate)||p.joinDate;return (j&&d<j)||(e&&e.status==='Removed'&&e.removedAt&&d>e.removedAt.slice(0,10));};
@@ -258,7 +258,7 @@ function removePerson(key){
 function addPersonForm(){
   document.getElementById('addForm').innerHTML='<div class="card-b row" style="border-bottom:1px solid var(--line)">'+
     '<label class="fld">Name<input class="inp" id="apName"/></label>'+
-    '<label class="fld">Designation<select class="sel" id="apDesig"><option>Associate</option><option>Supervisor</option><option>Team Leader</option><option>Housekeeping</option><option>Security</option></select></label>'+
+    '<label class="fld">Designation<select class="sel" id="apDesig"><option>Associate</option><option>Housekeeping</option><option>Security</option></select></label>'+
     '<label class="fld">Agency<input class="inp" id="apVendor" style="width:120px"/></label>'+
     '<label class="fld">Shift<select class="sel" id="apShift">'+SHIFTS.map(s=>'<option value="'+s+'">'+SHIFT_LBL[s]+'</option>').join('')+'</select></label>'+
     '<label class="fld">Start<input class="inp" id="apStart" placeholder="8:00 AM" style="width:90px"/></label>'+

@@ -90,7 +90,7 @@ function renderToday(){
   }
   if(res.confirmed) h+='<div class="note ok"><b>All shifts confirmed.</b> '+(locked?'Unlock with admin password to change.':'You can still change a shift and press Update.')+'</div>';
   else if(res.partial) h+='<div class="note warn"><b>'+res.done.length+' of '+res.shifts.length+' shifts confirmed.</b> Confirm each shift once its people have started — no need to wait for end of day.</div>';
-  else h+='<div class="note warn"><b>No shift confirmed yet.</b> Everyone is Present by default. Mark only Absent, Sick or week-off changes, then press Confirm on that shift.</div>';
+  else h+='<div class="note warn"><b>No shift confirmed yet.</b> Everyone is Present by default. Mark only Absent or week-off changes, then press Confirm on that shift.</div>';
   if(locked) h+='<div class="row mb"><button class="btn" onclick="askPw(\'Editing a past day needs the admin password.\',()=>{ST.unlocked[ST.date]=true;renderToday();})">Unlock past day</button></div>';
   h+=shiftSummaryHtml(res.people,{key:'today|'+store+'|'+ST.date,isConf:p=>!!res.sc[p.shift],sub:fmtDate(ST.date)+' · present / absent update as you mark',statusFn:sh=>sh?(res.sc[sh]?'<span class="pill ok xs">Confirmed '+hm(res.sc[sh].at)+'</span>':'<span class="pill warn xs">Pending</span>'):''});
   const q=nk(ST.q),ppl=res.people.filter(p=>!q||nk(p.name).includes(q)||nk(p.vendor).includes(q));
@@ -117,7 +117,7 @@ function renderToday(){
 }
 const VIEW=()=>'list';
 function setView(v){try{localStorage.setItem('rp_view',v)}catch(e){}renderToday();}
-const MK=[['Present','p','P'],['Absent','a','A'],['Sick Leave','s','Sick'],['Week Off','w','WO']];
+const MK=[['Present','p','P'],['Absent','a','A'],['Week Off','w','WO']]; // Sick Leave removed as a marking option
 const pkey=p=>esc(nk(p.name)).replace(/'/g,"\\'");
 const isLead=p=>p.role==='Supervisor'||p.role==='Team Leader';
 const slotLbl=(sk,sg)=>{const st=tally(sg);return (sk==='~WO'?'Week Off':esc(sk))+'</span><span>'+sg.length+(sk==='~WO'?'':' · <b class="'+(st.absent+st.sick?'bad':'')+'">'+(st.absent+st.sick)+' out</b>');};
@@ -125,10 +125,10 @@ function markBlock(v,keys,slots,locked){
   const dis=locked?' aria-disabled="true"':'';
   if(v==='table'){
     let h='<div class="tw"><table class="t mk'+(locked?' lk':'')+'"><thead><tr><th>Name</th><th>Designation · Agency</th>'+MK.map(m=>'<th class="c">'+m[2]+'</th>').join('')+'</tr></thead><tbody>';
-    keys.forEach(sk=>{const sg=slots[sk];h+='<tr class="slot"><td colspan="6"><div class="slot-row"><span>'+slotLbl(sk,sg)+'</span></div></td></tr>';
+    keys.forEach(sk=>{const sg=slots[sk];h+='<tr class="slot"><td colspan="5"><div class="slot-row"><span>'+slotLbl(sk,sg)+'</span></div></td></tr>';
       sg.forEach(p=>{const k=pkey(p);
         h+='<tr class="st-'+(p.status==='Present'?'p':p.status==='Absent'?'a':p.status==='Sick Leave'?'s':'w')+'"><td><b>'+esc(p.name)+'</b>'+(isLead(p)?' <span class="role-tag">'+esc(p.role)+'</span>':'')+(p.woChanged?' <span class="wo-chg">WO changed</span>':'')+'</td><td class="meta-c">'+esc([p.designation,p.vendor].filter(Boolean).join(' · '))+'</td>';
-        if(p.rosterOff) h+='<td class="c"><button class="rd p'+(p.status==='Present'?' on':'')+'" onclick="mark(\''+k+'\',\'Working\')" title="Working on week off"></button></td><td class="c">—</td><td class="c">—</td><td class="c"><button class="rd w'+(p.status==='Week Off'?' on':'')+'" onclick="mark(\''+k+'\',\'~\')"></button></td>';
+        if(p.rosterOff) h+='<td class="c"><button class="rd p'+(p.status==='Present'?' on':'')+'" onclick="mark(\''+k+'\',\'Working\')" title="Working on week off"></button></td><td class="c">—</td><td class="c"><button class="rd w'+(p.status==='Week Off'?' on':'')+'" onclick="mark(\''+k+'\',\'~\')"></button></td>';
         else h+=MK.map(([val,c])=>'<td class="c"><button class="rd '+c+(p.status===val?' on':'')+'" onclick="mark(\''+k+'\',\''+val+'\')" aria-label="'+val+'"></button></td>').join('');
         h+='</tr>';});});
     return h+'</tbody></table></div>';
@@ -137,10 +137,10 @@ function markBlock(v,keys,slots,locked){
     let h='';
     keys.forEach(sk=>{const sg=slots[sk];h+='<div class="slot-h"><span>'+slotLbl(sk,sg)+'</span></div><div class="tiles"'+dis+'>';
       sg.forEach(p=>{const k=pkey(p),c=p.status==='Present'?'p':p.status==='Absent'?'a':p.status==='Sick Leave'?'s':'w';
-        const nxt=p.rosterOff?(p.status==='Week Off'?'Working':'~'):({Present:'Absent',Absent:'Sick Leave','Sick Leave':'Week Off','Week Off':'Present'})[p.status];
+        const nxt=p.rosterOff?(p.status==='Week Off'?'Working':'~'):({Present:'Absent',Absent:'Week Off','Sick Leave':'Week Off','Week Off':'Present'})[p.status];
         h+='<button class="tile '+c+'" onclick="mark(\''+k+'\',\''+nxt+'\')" title="Tap to change"><span class="tn">'+esc(p.name)+'</span><span class="tm">'+esc([isLead(p)?p.role:p.designation,p.vendor].filter(Boolean).join(' · '))+'</span><span class="ts">'+(p.status==='Sick Leave'?'Sick':p.status==='Week Off'?'WO':p.status)+(p.woChanged?' *':'')+'</span></button>';});
       h+='</div>';});
-    return h+'<div class="tile-hint">Tap a card to cycle: Present → Absent → Sick → WO</div>';
+    return h+'<div class="tile-hint">Tap a card to cycle: Present → Absent → WO</div>';
   }
   let h='<ul class="ppl">';
   keys.forEach(sk=>{const sg=slots[sk];

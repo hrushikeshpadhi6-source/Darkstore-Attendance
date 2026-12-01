@@ -53,6 +53,8 @@ const sid=s=>String(s||'').trim().replace(/[\/#\[\]\.]/g,'-');
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const tmo=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms||8000))]);
 function roleOf(desig){const d=nk(desig);if(/supervisor/.test(d))return 'Supervisor';if(/team\s*lead|^tl$/.test(d))return 'Team Leader';if(/house\s*-?\s*keep|cleaner/.test(d))return 'Housekeeping';if(/security|guard/.test(d))return 'Security';return 'Associate';}
+// Supervisors and Team Leaders are no longer tracked: hidden from attendance, reports, roster and employee views (data is kept)
+const isLeadDesig=d=>/^(Supervisor|Team Leader)$/.test(roleOf(d));
 function normDesig(d){d=String(d||'').trim();if(/^warehouse\s+associate$/i.test(d))return 'Warehouse Assistant';if(/^house\s*-?\s*keep(ing|er)?$/i.test(d))return 'Housekeeping';if(/^(tl|team\s*lead(er)?)$/i.test(d))return 'Team Leader';if(/^(security(\s*guard)?|guard)$/i.test(d))return 'Security';return d||'Associate';}
 // one spelling per agency: Al Mahir / Al Maahir / almahir → "Al Mahir"; Flexi talent / flexitalent → "Flexi Talent"
 function normVendor(v){v=String(v||'').trim();const k=v.toLowerCase().replace(/[^a-z]/g,'');if(!k)return '';if(/ma+h+i+r/.test(k))return 'Al Mahir';if(/flexi/.test(k))return 'Flexi Talent';if(/^amgl/.test(k))return 'AM Global';if(/^ea?[sz]+y?bu+z+/.test(k))return 'EzyBuzz';return v;}
@@ -308,7 +310,7 @@ function dayPeople(store,date,marks){
   let people=marks?[...fresh,...snap.filter(p=>sc[p.shift]&&!freshSh.has(p.shift))]
                   :[...snap.filter(p=>sc[p.shift]),...fresh.filter(p=>!sc[p.shift]||!snapIn.has(pk(p)+'|'+p.shift))];
   people=uniqPeople(people,r?r.rows:[]).map(p=>Object.assign({},p,{confirmed:!!sc[p.shift]}));
-  people=people.filter(p=>!isGone(store,p.name,date)); // removed staff: not shown from today / after their removal date
+  people=people.filter(p=>!isGone(store,p.name,date)&&!isLeadDesig(p.designation)); // removed staff: not shown from today / after their removal date; Sup / TL not tracked
   const shs=SHIFTS.filter(s=>people.some(p=>p.shift===s)),done=shs.filter(s=>sc[s]);
   return {hasRoster:true,confirmed:shs.length>0&&done.length===shs.length,partial:done.length>0&&done.length<shs.length,day,sc,shifts:shs,done,people};
 }
