@@ -311,21 +311,22 @@ function agDel(a){
 }
 // Rename an agency: list, every employee in every store, and how past records show it (renames map)
 function agEdit(a){
-  const v=(prompt('New name for '+a+':\n\nEvery employee, roster and past record with '+a+' will show the new name.',a)||'').replace(/\s+/g,' ').trim();
+  let v=(prompt('New name for '+a+':\n\nEvery employee, roster and past record with '+a+' will show the new name.',a)||'').replace(/\s+/g,' ').trim();
   if(!v||v===a)return;
-  if(agencyList().some(x=>x!==a&&agKey(x)===agKey(v))){toast(v+' is already in the list',true);return;}
-  askPw('Renaming an agency needs the admin password.',async()=>{
+  const same=agencyList().find(x=>x!==a&&agKey(x)===agKey(v));
+  if(same){if(!confirm(same+' is already in the list.\n\nMerge '+a+' into '+same+'?\nEveryone with '+a+' moves to '+same+', and '+a+' is removed from the list.'))return;v=same;}
+  askPw((same?'Merging':'Renaming')+' an agency needs the admin password.',async()=>{
     try{
       const ren=Object.assign({},RD.agRen||{});
       Object.keys(ren).forEach(k=>{if(agKey(ren[k])===agKey(a))ren[k]=v;}); // earlier renames to the old name follow
       ren[agKey(a)]=v;if(agKey(a)!==agKey(v))delete ren[agKey(v)];
       RD.agRen=ren;
-      await saveAgencies(agencyList().map(x=>x===a?v:x));
+      await saveAgencies(agencyList().map(x=>x===a?v:x)); // a merge leaves one entry (duplicates are dropped)
       let n=0;
       for(const s of Object.keys(RD.emps||{})){const L=RD.emps[s]||[];if(!L.some(e=>agKey(normVendorBase(e.vendor))===agKey(a)||agKey(e.vendor)===agKey(a)))continue;
         const list=JSON.parse(JSON.stringify(L));list.forEach(e=>{if(agKey(normVendorBase(e.vendor))===agKey(a)||agKey(e.vendor)===agKey(a)){e.vendor=v;n++;}});await saveEmps(s,list);}
       Object.values(RD.rosters||{}).forEach(fixVendors);Object.values(RD.days||{}).forEach(fixVendors);
-      toast(a+' renamed to '+v+(n?' · '+n+' employee(s) updated':''));agRender();
+      toast(a+(same?' merged into ':' renamed to ')+v+(n?' · '+n+' employee(s) updated':''));agRender();
     }catch(e){toast('Rename failed: '+e.message,true);}
   });
 }
