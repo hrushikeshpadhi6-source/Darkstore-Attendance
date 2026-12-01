@@ -296,7 +296,7 @@ function agRender(){
   const L=agencyList(),used=a=>Object.values(RD.emps||{}).flat().filter(e=>e.status!=='Removed'&&agKey(e.vendor)===agKey(a)).length;
   el.innerHTML='<div class="card"><div class="card-h"><div><h3>Agencies</h3><div class="sub">Only these can be picked when adding people or uploading a roster. Adding or removing needs the admin password.'+(RD.agencies&&RD.agencies.length?'':' Showing the agencies already in use until you save the list.')+'</div></div></div>'+
     '<div class="tw"><table class="t"><thead><tr><th>Agency</th><th class="n">Active people</th><th></th></tr></thead><tbody>'+
-    (L.length?L.map(a=>'<tr><td><b>'+esc(a)+'</b></td><td class="n">'+used(a)+'</td><td style="text-align:right"><button class="btn ghost sm" style="color:var(--bad)" onclick="agDel(\''+esc(a).replace(/'/g,"\\'")+'\')">Remove</button></td></tr>').join(''):'<tr><td colspan="3" class="empty">No agencies yet</td></tr>')+
+    (L.length?L.map(a=>'<tr><td><b>'+esc(a)+'</b></td><td class="n">'+used(a)+'</td><td style="text-align:right"><button class="btn ghost sm" onclick="agEdit(\''+esc(a).replace(/'/g,"\\'")+'\')">Rename</button><button class="btn ghost sm" style="color:var(--bad)" onclick="agDel(\''+esc(a).replace(/'/g,"\\'")+'\')">Remove</button></td></tr>').join(''):'<tr><td colspan="3" class="empty">No agencies yet</td></tr>')+
     '</tbody></table></div><div class="card-b row"><label class="fld">New agency<input class="inp" id="agNew" placeholder="Agency name"/></label><button class="btn pri" onclick="agAdd()">Add agency</button></div></div>';
 }
 function agAdd(){
@@ -308,4 +308,24 @@ function agDel(a){
   const n=Object.values(RD.emps||{}).flat().filter(e=>e.status!=='Removed'&&agKey(e.vendor)===agKey(a)).length;
   if(!confirm('Remove '+a+' from the agency list?'+(n?'\n\n'+n+' active people are still with this agency. They stay as they are, but '+a+' can no longer be picked for new people.':'')))return;
   askPw('Removing an agency needs the admin password.',async()=>{try{await saveAgencies(agencyList().filter(x=>x!==a));toast(a+' removed from the list');agRender();}catch(e){toast('Save failed: '+e.message,true);}});
+}
+// Rename an agency: list, every employee in every store, and how past records show it (renames map)
+function agEdit(a){
+  const v=(prompt('New name for '+a+':\n\nEvery employee, roster and past record with '+a+' will show the new name.',a)||'').replace(/\s+/g,' ').trim();
+  if(!v||v===a)return;
+  if(agencyList().some(x=>x!==a&&agKey(x)===agKey(v))){toast(v+' is already in the list',true);return;}
+  askPw('Renaming an agency needs the admin password.',async()=>{
+    try{
+      const ren=Object.assign({},RD.agRen||{});
+      Object.keys(ren).forEach(k=>{if(agKey(ren[k])===agKey(a))ren[k]=v;}); // earlier renames to the old name follow
+      ren[agKey(a)]=v;if(agKey(a)!==agKey(v))delete ren[agKey(v)];
+      RD.agRen=ren;
+      await saveAgencies(agencyList().map(x=>x===a?v:x));
+      let n=0;
+      for(const s of Object.keys(RD.emps||{})){const L=RD.emps[s]||[];if(!L.some(e=>agKey(normVendorBase(e.vendor))===agKey(a)||agKey(e.vendor)===agKey(a)))continue;
+        const list=JSON.parse(JSON.stringify(L));list.forEach(e=>{if(agKey(normVendorBase(e.vendor))===agKey(a)||agKey(e.vendor)===agKey(a)){e.vendor=v;n++;}});await saveEmps(s,list);}
+      Object.values(RD.rosters||{}).forEach(fixVendors);Object.values(RD.days||{}).forEach(fixVendors);
+      toast(a+' renamed to '+v+(n?' · '+n+' employee(s) updated':''));agRender();
+    }catch(e){toast('Rename failed: '+e.message,true);}
+  });
 }
