@@ -56,9 +56,10 @@ function empForm(store,key){
     '<label class="fld">Start<input class="inp" id="efStart" value="'+v('start')+'" placeholder="8:00 AM" style="width:90px"/></label>'+
     '<label class="fld">End<input class="inp" id="efEnd" value="'+v('end')+'" placeholder="5:00 PM" style="width:90px"/></label>'+
     '<label class="fld">Week Off'+sel('efWo',[['','None'],...DAYS.map(d=>[d,d])],e?e.weekOff||'':'')+'</label>'+
-    '<label class="fld">Joining date<input class="inp" type="date" id="efJoin" value="'+(e?v('joinDate'):todayIso())+'" max="'+todayIso()+'" onchange="if(this.value&&this.value<todayIso()&&this.value<\''+(e?v('joinDate'):todayIso())+'\')document.getElementById(\'efRoster\').checked=true"/></label></div>'+
+    '<label class="fld">Joining date<input class="inp" type="date" id="efJoin" value="'+(e?v('joinDate'):todayIso())+'" max="'+todayIso()+'" onchange="if(this.value&&this.value<todayIso()&&this.value<\''+(e?v('joinDate'):todayIso())+'\')document.getElementById(\''+(e?'efPast':'efRoster')+'\').checked=true"/></label></div>'+
     (e&&empMissingPast(EMP.form.store,e).length?'<div class="note warn" style="margin:10px 0 0">'+esc(e.name)+' is not on the roster for <b>'+empMissingPast(EMP.form.store,e).length+' day(s)</b> since joining: '+empMissingPast(EMP.form.store,e).map(fmtShort).join(', ')+'. Keep the box below ticked and press Save to add them.</div>':'')+
-    '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:10px"><input type="checkbox" id="efRoster" '+(!e||empMissingPast(EMP.form.store,e).length?'checked':'')+'/>'+(e?'Also apply shift / timing / week off to the roster from today, and add them to any past day from the joining date where they are missing':'Also add to the roster from the joining date (past days too)')+'</label>'+
+    (e?'<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:10px"><input type="checkbox" id="efPast" '+(empMissingPast(EMP.form.store,e).length?'checked':'')+'/>Add to every past roster day since the joining date where they are missing (Present on days already confirmed)</label>':'')+
+    '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:10px"><input type="checkbox" id="efRoster" '+(!e?'checked':'')+'/>'+(e?'Also apply shift / timing / week off to the roster from today (replaces day-by-day changes)':'Also add to the roster from the joining date (past days too)')+'</label>'+
     '<div class="row" style="margin-top:12px"><button class="btn pri" onclick="empSave()">Save</button><button class="btn" onclick="EMP.form=null;document.getElementById(\'empForm\').innerHTML=\'\'">Cancel</button></div></div>';
   (e?document.getElementById('efDesig'):document.getElementById('efName')).focus();
 }
@@ -69,8 +70,10 @@ async function empSave(){
   if(!name){toast('Enter a name',true);return;}
   const start=g('efStart'),end=g('efEnd');
   if((start&&parseHour(start)==null)||(end&&parseHour(end)==null)){toast('Timing like 8:00 AM',true);return;}
-  const f={designation:normDesig(g('efDesig')),vendor:normVendor(g('efVendor')),shift:g('efShift'),start,end,weekOff:g('efWo'),joinDate:g('efJoin')||todayIso()};
-  if(document.getElementById('efRoster').checked&&f.joinDate<todayIso()&&!ST.unlocked.rosterPast){askPw('Adding '+name+' to past days from '+fmtDate(f.joinDate)+' needs the admin password.',()=>{ST.unlocked.rosterPast=true;empSave();});return;}
+  const old=EMP.form.key?(RD.emps[store]||[]).find(x=>nk(x.name)===EMP.form.key):null;
+  const f={designation:normDesig(g('efDesig')),vendor:normVendor(g('efVendor')),shift:g('efShift'),start,end,weekOff:g('efWo'),joinDate:g('efJoin')||(old&&old.joinDate)||todayIso()};
+  const pastBox=document.getElementById(EMP.form.key?'efPast':'efRoster'),fillPast=!!(pastBox&&pastBox.checked)&&f.joinDate<todayIso();
+  if(fillPast&&!ST.unlocked.rosterPast){askPw('Adding '+name+' to past days from '+fmtDate(f.joinDate)+' needs the admin password.',()=>{ST.unlocked.rosterPast=true;empSave();});return;}
   const list=JSON.parse(JSON.stringify(RD.emps[store]||[])),key=EMP.form.key,now=new Date().toISOString(),by=SESSION.type==='mgr'?'Admin':SESSION.store;
   let e=list.find(x=>nk(x.name)===(key||nk(name)));
   if(!key&&e&&e.status!=='Removed'){toast(name+' already exists in '+store,true);return;}
@@ -88,10 +91,10 @@ async function empSave(){
       return {rows,x,base};
     },by);
     let past={n:0,conf:0};
-    if(toRoster&&e.joinDate<todayIso()) past=await rosterFillPast(store,e,e.joinDate,by);
-    if(toRoster&&e.joinDate<todayIso()&&!past.n){const why=rangeDates(e.joinDate,addDays(todayIso(),-1)).filter(d=>!getRoster(store,d));
+    if(fillPast) past=await rosterFillPast(store,e,e.joinDate,by);
+    if(fillPast&&!past.n){const why=rangeDates(e.joinDate,addDays(todayIso(),-1)).filter(d=>!getRoster(store,d));
       toast(e.name+': no past day added. '+(why.length?'No roster saved for '+why.slice(0,5).map(fmtShort).join(', ')+(why.length>5?'…':'')+'. Upload or continue the roster for those days first.':'Already on the roster for every day since '+fmtShort(e.joinDate)+'.'),true);}
-    else EMP.form=null,toast((key?'Updated ':'Added ')+e.name+(toRoster?' · roster updated for '+n+' day(s)':'')+(past.n?' · added to '+past.n+' past day(s) from '+fmtShort(e.joinDate)+(past.conf?', marked Present on '+past.conf+' confirmed day(s)':''):''));renderEmployees(EMP.el,EMP.scope);
+    else EMP.form=null,toast((key?'Updated ':'Added ')+e.name+(toRoster?' · roster updated for '+n+' day(s)':'')+(past.n?' · added to '+past.n+' past day(s) from '+fmtShort(e.joinDate)+(past.conf?', marked Present on '+past.conf+' confirmed day(s)':'')+(past.pend?', '+past.pend+' day(s) still to confirm in Today':'')+(past.skip?', '+past.skip+' day(s) skipped (no roster)':''):''));renderEmployees(EMP.el,EMP.scope);
     if(SESSION.type==='site'&&past.n)renderSite();
   }catch(err){toast('Save failed: '+err.message,true);}
 }
@@ -118,19 +121,19 @@ function empMissingPast(store,e){
 }
 async function rosterFillPast(store,e,join,by){
   const end=addDays(todayIso(),-1);if(join>end) return {n:0,conf:0};
-  try{await loadStoreDocs(store,'rost__',join,end,RD.rosters);await loadStoreDocs(store,'rday__',join,end,RD.days);}catch(x){}
-  const k=nk(e.name),byDate={},redo=[];
+  const err0=RD.err;try{await loadStoreDocs(store,'rost__',join,end,RD.rosters);await loadStoreDocs(store,'rday__',join,end,RD.days);}catch(x){}RD.err=err0;
+  const k=nk(e.name),byDate={},redo=[];let skip=0,pend=0;
   rangeDates(join,end).forEach(d=>{
-    const r=getRoster(store,d);if(!r||!r.rows||r.rows.some(y=>nk(y.name)===k)) return;
+    const r=getRoster(store,d);if(!r||!r.rows){skip++;return;}if(r.rows.some(y=>nk(y.name)===k)) return;
     const off=!!e.weekOff&&e.weekOff===dayName(d);
     byDate[d]=JSON.parse(JSON.stringify(r.rows)).concat([{name:e.name,designation:e.designation,vendor:e.vendor,defShift:e.shift,shift:e.shift,weekOff:e.weekOff||'',start:e.start||'',end:e.end||'',joinDate:join,off,time:off?'':(e.start&&e.end?e.start+' - '+e.end:'')}]);
-    const day=getDay(store,d);if(day&&shiftsConf(day)[e.shift])redo.push(d);
+    const day=getDay(store,d);if(day&&shiftsConf(day)[e.shift])redo.push(d);else if(!off)pend++;
   });
-  if(!Object.keys(byDate).length) return {n:0,conf:0};
+  if(!Object.keys(byDate).length) return {n:0,conf:0,skip,pend:0};
   await saveRosterDates(store,byDate,by);
   let conf=0;
   for(const d of redo){try{const day=getDay(store,d);await confirmShift(store,d,e.shift,Object.assign({},day.marks||{}),by);conf++;}catch(x){console.warn('re-confirm',d,x);}}
-  return {n:Object.keys(byDate).length,conf};
+  return {n:Object.keys(byDate).length,conf,skip,pend};
 }
 async function empRemove(store,key){
   const list=JSON.parse(JSON.stringify(RD.emps[store]||[])),e=list.find(x=>nk(x.name)===key);if(!e)return;
