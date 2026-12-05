@@ -24,6 +24,7 @@ function renderEmployees(elId,scope){
   const hc=headcountHtml(act,!scope&&!EMP.store);
   let k='<div class="kpis">'+[['Active',act.length,''],['Associates',rc('Associate'),''],['Housekeeping',rc('Housekeeping'),''],['Security',rc('Security'),''],['Removed',list.length-act.length,'bad']].map(([l,v,c])=>'<div class="kpi '+c+'"><div class="l">'+l+'</div><div class="v">'+v+'</div></div>').join('')+'</div>';
   h=k+hc;
+  h+='<div class="note" style="margin-bottom:12px"><b>Remove</b> when someone leaves: resigned, terminated, absconded or transferred. Their past attendance stays in reports. &nbsp;·&nbsp; <b>Delete</b> only when someone was added by mistake: it wipes them from the employee list, every roster day, attendance and OT, and needs the delete password.</div>';
   h+='<div class="card"><div class="card-h"><div class="row" style="gap:8px">'+
     '<input class="inp" placeholder="Search name, agency, designation" value="'+esc(EMP.q)+'" oninput="EMP.q=this.value;empRerender()" style="width:230px"/>'+
     '<select class="sel" onchange="EMP.status=this.value;empRerender()">'+['Active','Removed','All'].map(s=>'<option'+(s===EMP.status?' selected':'')+'>'+s+'</option>').join('')+'</select>'+
@@ -85,6 +86,10 @@ async function empSave(){
   if(!key&&!toRoster)e.keepActive=true; // added by hand without a roster: keep Active until rostered
   try{
     await saveEmps(store,list);
+    // agency / designation changed: today's and later roster days follow at once (past days show it through the employee list)
+    if(key&&old&&(agKey(old.vendor)!==agKey(e.vendor)||normDesig(old.designation)!==normDesig(e.designation))){const t0=todayIso(),bd={};
+      Object.values(RD.rosters).filter(r=>r&&r.store===store&&r.date>=t0&&r.rows&&r.rows.some(y=>nk(y.name)===key)).forEach(r=>{bd[r.date]=r.rows.map(y=>nk(y.name)===key?Object.assign({},y,{vendor:e.vendor,designation:e.designation}):y);});
+      if(Object.keys(bd).length) await saveRosterDates(store,bd,by);}
     let n=0;
     if(toRoster) n=await rosterFromToday(store,rows=>{
       const k=nk(e.name),x=rows.find(y=>nk(y.name)===k);
@@ -138,7 +143,7 @@ async function rosterFillPast(store,e,join,by){
 }
 async function empRemove(store,key){
   const list=JSON.parse(JSON.stringify(RD.emps[store]||[])),e=list.find(x=>nk(x.name)===key);if(!e)return;
-  const reason=prompt('Remove '+e.name+' from '+store+'?\nReason (resigned, transferred, absconded…):','Resigned');
+  const reason=prompt('Remove '+e.name+' from '+store+'?\nUse Remove when someone left: their past attendance is kept.\n\nReason (Resigned, Terminated, Absconded, Transferred):','Resigned');
   if(reason===null)return;
   e.status='Removed';e.removedAt=new Date().toISOString();e.removedReason=reason;e.removedBy=SESSION.type==='mgr'?'Admin':SESSION.store;
   try{
@@ -155,10 +160,9 @@ async function empRemove(store,key){
 // every attendance day (marks, saved list, classic attendance records) and OT in this store. Cannot be undone.
 function empDelete(store,key){
   const e=(RD.emps[store]||[]).find(x=>nk(x.name)===key);if(!e)return;
-  const typed=prompt('DELETE '+e.name+' from '+store+' for good?\n\nThis removes them from the employee list, every roster day, and all their attendance and OT in '+store+'. It cannot be undone.\nIf they really worked here and left, press Cancel and use Remove instead.\n\nType DELETE to confirm:','');
-  if(typed===null)return;
-  if(typed.trim().toUpperCase()!=='DELETE'){toast('Not deleted. Type DELETE to confirm',true);return;}
-  askPw('Deleting '+e.name+' needs the admin password.',()=>empDeleteRun(store,key));
+  const typed=confirm('DELETE '+e.name+' from '+store+' for good?\n\nThis removes them from the employee list, every roster day, and all their attendance and OT in '+store+'. It cannot be undone.\nIf they really worked here and left, press Cancel and use Remove instead.');
+  if(!typed)return;
+  askPw('Deleting '+e.name+' from '+store+' needs the delete password.',()=>empDeleteRun(store,key),'del');
 }
 async function empDeleteRun(store,key){
   const e=(RD.emps[store]||[]).find(x=>nk(x.name)===key);if(!e)return;

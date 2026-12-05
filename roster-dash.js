@@ -20,12 +20,13 @@ async function openMgr(){
   document.getElementById('mgMonth').value=t.slice(0,7);
   document.getElementById('mgSite').onchange=renderMgr;document.getElementById('mgRole').onchange=renderMgr;
   document.getElementById('mgKpi').innerHTML='<div class="loading"><span class="spin"></span></div>';
-  const lf=addDays(t,-35);
-  await Promise.all([loadRosters(lf,addDays(t,45)),loadDays(lf,t),loadEmps()]);
-  MG.loaded={from:lf,to:t};
+  // Firebase reads: last 7 days and next 14 at open; older or later days load only when a wider range is picked
+  const lf=addDays(t,-7);
+  await Promise.all([loadRosters(lf,addDays(t,14)),loadDays(lf,t),loadEmps()]);
+  MG.loaded={from:lf,to:t,rto:addDays(t,14)};
   await backfillEmps();
   const rr=()=>{if(MG.tab==='ot')renderOt();else renderMgr();};
-  window._unsubs=[listenRosters(lf,addDays(t,45),rr),listenDays(lf,t,rr),listenEmps(()=>{if(MG.tab==='emp')renderEmployees('mgPaneEmp',null);else if(MG.tab==='ot')renderOt();else renderHeadcount();})];
+  window._unsubs=[listenRosters(addDays(t,-1),addDays(t,7),rr),listenDays(addDays(t,-1),t,rr),listenEmps(()=>{if(MG.tab==='emp')renderEmployees('mgPaneEmp',null);else if(MG.tab==='ot')renderOt();else renderHeadcount();})];
   rr();
   syncRosterRemovals().then(n=>{if(n&&SESSION&&SESSION.type==='mgr')rr();}).catch(()=>{}); // in the background, after the page shows
   if(RD.err) document.getElementById('mgWarn').insertAdjacentHTML('afterbegin','<div class="note bad"><b>Could not load data:</b> '+esc(RD.err)+'</div>');
@@ -42,6 +43,7 @@ async function mgChange(){
     await Promise.all([loadRosters(f.value,MG.loaded.from),loadDays(f.value,MG.loaded.from)]);
     MG.loaded.from=f.value;
   }
+  if(t.value>MG.loaded.rto){await loadRosters(addDays(MG.loaded.rto,1),t.value);MG.loaded.rto=t.value;}
   renderMgr();
 }
 function mgQuick(k){
@@ -141,7 +143,7 @@ async function changePw(){
   if(!(await pwCheck('admin',cur))){toast('Current admin password is wrong',true);return;}
   if(n1.length<4){toast('New password: at least 4 characters',true);return;}
   if(n1!==n2){toast('New passwords do not match',true);return;}
-  try{await pwSave(kind,n1);['cpCur','cpNew','cpNew2'].forEach(i=>document.getElementById(i).value='');toast((kind==='admin'?'Admin':'Operations')+' password changed');}catch(e){toast('Save failed: '+e.message,true);}
+  try{await pwSave(kind,n1);['cpCur','cpNew','cpNew2'].forEach(i=>document.getElementById(i).value='');toast((kind==='admin'?'Admin':kind==='del'?'Delete':'Operations')+' password changed');}catch(e){toast('Save failed: '+e.message,true);}
 }
 
 // ─── exports ───

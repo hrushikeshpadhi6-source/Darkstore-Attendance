@@ -1,10 +1,10 @@
 // ═══ Darkstore Roster Pro — data layer (Firebase) ═══
 const FB_CONFIG={apiKey:"AIzaSyDcxK2x1xeFftXX6Xg1tXoGs1WVpV5YY9k",authDomain:"darkstore-attendance.firebaseapp.com",projectId:"darkstore-attendance",storageBucket:"darkstore-attendance.firebasestorage.app",messagingSenderId:"675191225861",appId:"1:675191225861:web:67b88319db36e96e89e66c"};
 // Passwords are stored only as SHA-256 hashes (meta/auth in Firebase; these are first-run defaults). Change them in Operations → Stores.
-const PW_DEF={admin:'ef41508be60646ecf44297c3b94f89a6e9089b6f289c3d7ed6d5c40411b74bb0',ops:'6e363346c4da55e75ff5ae511aa8afd39a6eaabfcbc80e7c817859f5d8ecdd5f'};
+const PW_DEF={admin:'ef41508be60646ecf44297c3b94f89a6e9089b6f289c3d7ed6d5c40411b74bb0',ops:'6e363346c4da55e75ff5ae511aa8afd39a6eaabfcbc80e7c817859f5d8ecdd5f',del:'476b476dbc541184462aa5adaea0759e7ee76e93f14d7a9118ceb484620cfe9b'}; // del = delete-employee password, first-run default 000000
 async function pwHash(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('rp|'+String(s||'')));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
 async function pwCheck(kind,v){return (await pwHash(v))===((RD.auth||{})[kind]||PW_DEF[kind]);}
-async function pwSave(kind,v){const h=await pwHash(v);RD.auth=Object.assign({},PW_DEF,RD.auth||{},{[kind]:h});await tmo(db.collection('meta').doc('auth').set({admin:RD.auth.admin,ops:RD.auth.ops,updatedAt:new Date().toISOString()}),8000);}
+async function pwSave(kind,v){const h=await pwHash(v);RD.auth=Object.assign({},PW_DEF,RD.auth||{},{[kind]:h});await tmo(db.collection('meta').doc('auth').set({admin:RD.auth.admin,ops:RD.auth.ops,del:RD.auth.del,updatedAt:new Date().toISOString()}),8000);}
 const BASE_PINS={"Al Raha":"1001","Yas Mall":"1002","MBZ":"1003","Khalifa City":"1004","Al Qusais":"1005","Business Bay":"1006","NIP":"1007","Sharjah Central":"1008"};
 // First-run store list: code → linked site (PIN follows the site; unlinked stores get 1010, 1011…). Editable in Manager → Stores.
 const SEED_STORES={QAA1:'MBZ',QAA6:'',QAA7:'Al Raha',QDG8:'DIFC DUBAI',QDD3:'Yas Mall',QDG5:'',QDC6:'Al Qusais',QHA5:'Sharjah Central'};
@@ -212,6 +212,7 @@ function elsewhereBlock(L){
 }
 // Removed staff are hidden from today onward, and from any day after their removal date
 const GONE_IX=new Map(); // per store: name → employee, rebuilt when that store's list changes
+function empIndex(store){const L=RD.emps[store]||[];let ix=GONE_IX.get(store);if(!ix||ix.L!==L){ix={L,m:new Map(L.map(x=>[nk(x.name),x]))};GONE_IX.set(store,ix);}return ix.m;}
 function isGone(store,name,date){
   const L=RD.emps[store];if(!L) return false;
   let ix=GONE_IX.get(store);if(!ix||ix.L!==L){ix={L,m:new Map(L.map(x=>[nk(x.name),x]))};GONE_IX.set(store,ix);}
@@ -260,10 +261,10 @@ function listenRosters(from,to,cb){const f=snapInto(RD.rosters);return rangeQ('r
 
 // Store sessions: read/listen only this store's docs by exact ID (much faster than range reads across all stores)
 async function loadStoreDocs(store,prefix,from,to,target){
-  await Promise.all(rangeDates(from,to).map(dt=>tmo(db.collection('meta').doc(prefix+dt+'__'+sid(store)).get(),12000).then(s=>{if(s&&s.exists)target[s.id]=s.data();}).catch(e=>{RD.err=e.message;})));
+  await Promise.all(rangeDates(from,to).map(dt=>tmo(db.collection('meta').doc(prefix+dt+'__'+sid(store)).get(),12000).then(s=>{if(s&&s.exists)target[s.id]=fixVendors(s.data());}).catch(e=>{RD.err=e.message;})));
 }
 function listenStoreDocs(store,prefix,from,to,target,cb){
-  return rangeDates(from,to).map(dt=>db.collection('meta').doc(prefix+dt+'__'+sid(store)).onSnapshot(s=>{if(s.exists)target[s.id]=s.data();else delete target[s.id];cb&&cb();},e=>console.warn('listen',e)));
+  return rangeDates(from,to).map(dt=>db.collection('meta').doc(prefix+dt+'__'+sid(store)).onSnapshot(s=>{if(s.exists)target[s.id]=fixVendors(s.data());else delete target[s.id];cb&&cb();},e=>console.warn('listen',e)));
 }
 // Day confirmations
 function dayKey(store,date){return 'rday__'+date+'__'+sid(store);}
@@ -324,6 +325,10 @@ function dayPeople(store,date,marks){
   let people=marks?[...fresh,...snap.filter(p=>sc[p.shift]&&!freshSh.has(p.shift))]
                   :[...snap.filter(p=>sc[p.shift]),...fresh.filter(p=>!sc[p.shift]||!snapIn.has(pk(p)+'|'+p.shift))];
   people=uniqPeople(people,r?r.rows:[]).map(p=>Object.assign({},p,{confirmed:!!sc[p.shift]}));
+  // agency and designation always as in the employee list now: an Edit shows on every day, past ones and exports too
+  const EI=empIndex(store);
+  people=people.map(p=>{const e=EI.get(nk(p.name));if(!e)return p;const d=e.designation?normDesig(e.designation):p.designation,v=e.vendor?normVendor(e.vendor):p.vendor;
+    return d===p.designation&&v===p.vendor?p:Object.assign({},p,{designation:d,vendor:v,role:roleOf(d)});});
   people=people.filter(p=>!isGone(store,p.name,date)&&!isLeadDesig(p.designation)); // removed staff: not shown from today / after their removal date; Sup / TL not tracked
   const shs=SHIFTS.filter(s=>people.some(p=>p.shift===s)),done=shs.filter(s=>sc[s]);
   return {hasRoster:true,confirmed:shs.length>0&&done.length===shs.length,partial:done.length>0&&done.length<shs.length,day,sc,shifts:shs,done,people};

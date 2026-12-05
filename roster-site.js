@@ -6,10 +6,11 @@ function toast(msg,bad){const t=document.getElementById('toast');t.textContent=m
 function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';document.documentElement.setAttribute('data-theme',d?'light':'dark');try{localStorage.setItem('ds_theme',d?'light':'dark');}catch(e){}}
 function show(id){document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('on',s.id===id));window.scrollTo(0,0);}
 
-let pwCb=null;
-function askPw(msg,cb){pwCb=cb;document.getElementById('pwMsg').textContent=msg;document.getElementById('pwInp').value='';document.getElementById('pwModal').classList.add('on');setTimeout(()=>document.getElementById('pwInp').focus(),50);}
+let pwCb=null,pwKind='admin';
+// kind: 'admin' (default) or 'del' (delete-employee password)
+function askPw(msg,cb,kind){pwCb=cb;pwKind=kind||'admin';const t=document.querySelector('#pwModal h3');if(t)t.textContent=pwKind==='del'?'Delete password':'Admin password';document.getElementById('pwMsg').textContent=msg;document.getElementById('pwInp').value='';document.getElementById('pwModal').classList.add('on');setTimeout(()=>document.getElementById('pwInp').focus(),50);}
 function pwClose(){document.getElementById('pwModal').classList.remove('on');pwCb=null;}
-async function pwOk(){if(!(await pwCheck('admin',document.getElementById('pwInp').value))){toast('Wrong password',true);document.getElementById('pwInp').value='';return;}const cb=pwCb;pwClose();cb&&cb();}
+async function pwOk(){if(!(await pwCheck(pwKind||'admin',document.getElementById('pwInp').value))){toast('Wrong password',true);document.getElementById('pwInp').value='';return;}const cb=pwCb;pwClose();cb&&cb();}
 
 async function boot(){
   try{await rdInit();}catch(e){document.getElementById('lgStatus').textContent='Offline — check connection';return;}
@@ -44,12 +45,14 @@ async function openSite(store){
   // Fast path: today's roster + day doc by ID → show Today immediately; full ranges load right after
   await loadStoreDocs(store,'rost__',t,t,RD.rosters).then(()=>loadStoreDocs(store,'rday__',t,t,RD.days)).catch(()=>{});
   if(getRoster(store,t)){loadMarks();siteTab('today');}
-  await Promise.all([loadRosters(addDays(t,-35),addDays(t,28)),loadDays(addDays(t,-35),t),loadEmps()]);
+  // Firebase reads: only this store's own docs, by ID (about 100 reads), not every store's (about 800)
+  await Promise.all([loadStoreDocs(store,'rost__',addDays(t,-35),addDays(t,28),RD.rosters),loadStoreDocs(store,'rday__',addDays(t,-35),t,RD.days),loadEmps()]);
   if(RD.err) toast('Could not load data: '+RD.err,true);
   await backfillEmps();
   syncRosterRemovals([store]).then(n=>{if(n&&!ST.dirty&&!ST.edit&&!ST.preview)renderSite();}).catch(()=>{}); // in the background
   const re=()=>{if(!ST.dirty&&!ST.edit&&!ST.preview)renderSite();};
-  window._unsubs=[listenRosters(addDays(t,-14),addDays(t,28),re),listenDays(addDays(t,-7),t,re),listenEmps(()=>{if(ST.tab==='emp')renderEmployees('stEmp',SESSION.store);})];
+  // live updates only where they matter (yesterday to next week, this store only): about 11 reads instead of about 500
+  window._unsubs=[...listenStoreDocs(store,'rost__',addDays(t,-1),addDays(t,7),RD.rosters,re),...listenStoreDocs(store,'rday__',addDays(t,-1),t,RD.days,re),listenEmps(()=>{if(ST.tab==='emp')renderEmployees('stEmp',SESSION.store);})];
   if(!ST.dirty){loadMarks();siteTab(ST.tab||'today');}
 }
 function siteTab(t){
