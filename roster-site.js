@@ -115,7 +115,7 @@ function renderToday(){
   el.innerHTML=h;
   const t=tally(res.people);
   foot.hidden=false;
-  foot.innerHTML='<div class="sum"><span>Total <b>'+t.total+'</b></span><span class="wo">WO <b>'+t.weekOff+'</b></span><span>Rostered <b>'+t.rostered+'</b></span><span class="ok">Present <b>'+t.present+'</b></span><span class="bad">Absent <b>'+t.absent+'</b></span><span class="sick">Sick <b>'+t.sick+'</b></span><span>Absenteeism <b>'+pctTxt(t.absPct)+'</b></span></div>'+
+  foot.innerHTML='<div class="sum"><span>Total <b>'+t.total+'</b></span><span class="wo">WO <b>'+t.weekOff+'</b></span><span>Rostered <b>'+t.rostered+'</b></span><span class="ok">Present <b>'+t.present+'</b></span><span class="bad">Absent <b>'+t.absent+'</b></span><span>Absenteeism <b>'+pctTxt(t.absPct)+'</b></span></div>'+
     '<div class="row"><span style="font-size:13px;color:var(--ink2)"><b>'+res.done.length+'/'+res.shifts.length+'</b> shifts confirmed</span>'+(ST.dirty?'<button class="btn" onclick="loadMarks();renderToday()">Discard changes</button>':'')+'</div>';
 }
 const VIEW=()=>'list';
@@ -183,12 +183,12 @@ async function doClearShift(sh,btn){
 
 // ─── HISTORY ───
 function renderHist(){
-  const store=SESSION.store;let h='<div class="card"><div class="card-h"><h3>Last 5 weeks</h3><span class="sub">Click a day to open it</span></div><div class="tw"><table class="t"><thead><tr><th>Date</th><th>Day</th><th>Status</th><th class="n">Total</th><th class="n">WO</th><th class="n">Present</th><th class="n">Absent</th><th class="n">Sick</th><th class="n">Absenteeism</th></tr></thead><tbody>';
+  const store=SESSION.store;let h='<div class="card"><div class="card-h"><h3>Last 5 weeks</h3><span class="sub">Click a day to open it</span></div><div class="tw"><table class="t"><thead><tr><th>Date</th><th>Day</th><th>Status</th><th class="n">Total</th><th class="n">WO</th><th class="n">Present</th><th class="n">Absent</th><th class="n">Absenteeism</th></tr></thead><tbody>';
   for(let d=todayIso(),i=0;i<35;i++,d=addDays(d,-1)){
     const r=dayPeople(store,d),t=tally(r.people);
     const st=!r.hasRoster?'<span class="pill mute">No roster</span>':r.confirmed?'<span class="pill ok">Confirmed</span>':r.partial?'<span class="pill warn">'+r.done.length+'/'+r.shifts.length+' shifts</span>':'<span class="pill warn">Pending</span>';
     h+='<tr class="click" onclick="ST.date=\''+d+'\';loadMarks();siteTab(\'today\')"><td>'+fmtDate(d)+'</td><td>'+dayName(d).slice(0,3)+'</td><td>'+st+'</td>'+
-      (r.hasRoster?'<td class="n">'+t.total+'</td><td class="n wo">'+t.weekOff+'</td><td class="n ok">'+t.present+'</td><td class="n bad">'+t.absent+'</td><td class="n sick">'+t.sick+'</td><td class="n">'+pctTxt(t.absPct)+'</td>':'<td colspan="6"></td>')+'</tr>';
+      (r.hasRoster?'<td class="n">'+t.total+'</td><td class="n wo">'+t.weekOff+'</td><td class="n ok">'+t.present+'</td><td class="n bad">'+t.absent+'</td><td class="n">'+pctTxt(t.absPct)+'</td>':'<td colspan="5"></td>')+'</tr>';
   }
   document.getElementById('stHist').innerHTML='<div id="impSite"></div>'+h+'</tbody></table></div></div>';
   if(window.impRender)impRender('impSite'); // upload attendance sheet (fix a month from Excel)

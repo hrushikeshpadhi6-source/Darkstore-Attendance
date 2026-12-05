@@ -329,6 +329,7 @@ function dayPeople(store,date,marks){
   const EI=empIndex(store);
   people=people.map(p=>{const e=EI.get(nk(p.name));if(!e)return p;const d=e.designation?normDesig(e.designation):p.designation,v=e.vendor?normVendor(e.vendor):p.vendor;
     return d===p.designation&&v===p.vendor?p:Object.assign({},p,{designation:d,vendor:v,role:roleOf(d)});});
+  people=people.map(p=>p.status==='Sick Leave'?Object.assign({},p,{status:'Absent'}):p); // Sick Leave no longer used: old sick days count as Absent
   people=people.filter(p=>!isGone(store,p.name,date)&&!isLeadDesig(p.designation)); // removed staff: not shown from today / after their removal date; Sup / TL not tracked
   const shs=SHIFTS.filter(s=>people.some(p=>p.shift===s)),done=shs.filter(s=>sc[s]);
   return {hasRoster:true,confirmed:shs.length>0&&done.length===shs.length,partial:done.length>0&&done.length<shs.length,day,sc,shifts:shs,done,people};
@@ -394,7 +395,7 @@ async function confirmShift(store,date,shift,marks,by){
 // ─── tally ───
 function tally(people){
   const t={total:people.length,weekOff:0,present:0,absent:0,sick:0};
-  people.forEach(p=>{if(p.status==='Week Off')t.weekOff++;else if(p.status==='Absent')t.absent++;else if(p.status==='Sick Leave')t.sick++;else t.present++;});
+  people.forEach(p=>{if(p.status==='Week Off')t.weekOff++;else if(p.status==='Absent'||p.status==='Sick Leave')t.absent++;else t.present++;});
   t.rostered=t.total-t.weekOff;
   t.absPct=t.rostered?((t.absent+t.sick)/t.rostered*100):0;
   return t;

@@ -68,8 +68,8 @@ function computeMgr(f,t){
   });
   return {from,to,stores,dates,recs,conf:recs.filter(r=>r.confirmed),store,role};
 }
-const THEAD='<th class="n">Total</th><th class="n">WO</th><th class="n">Rostered</th><th class="n">Present</th><th class="n">Absent</th><th class="n">Sick</th><th class="n">Absenteeism</th>';
-function tcells(t){return '<td class="n">'+t.total+'</td><td class="n wo">'+t.weekOff+'</td><td class="n">'+t.rostered+'</td><td class="n ok">'+t.present+'</td><td class="n bad">'+t.absent+'</td><td class="n sick">'+t.sick+'</td><td class="n'+(t.absPct>=10?' abs-hi':'')+'">'+(t.rostered?pctTxt(t.absPct):'—')+'</td>';}
+const THEAD='<th class="n">Total</th><th class="n">WO</th><th class="n">Rostered</th><th class="n">Present</th><th class="n">Absent</th><th class="n">Absenteeism</th>';
+function tcells(t){return '<td class="n">'+t.total+'</td><td class="n wo">'+t.weekOff+'</td><td class="n">'+t.rostered+'</td><td class="n ok">'+t.present+'</td><td class="n bad">'+t.absent+'</td><td class="n'+(t.absPct>=10?' abs-hi':'')+'">'+(t.rostered?pctTxt(t.absPct):'—')+'</td>';}
 
 function renderMgr(){
   if(!SESSION||SESSION.type!=='mgr') return;
@@ -84,7 +84,7 @@ function renderMgr(){
   document.getElementById('mgWarn').innerHTML=w;
   const t=tally(c.conf),pend=c.recs.filter(r=>!r.confirmed&&r.status!=='Week Off').length;
   const k=(l,v,cls)=>'<div class="kpi '+(cls||'')+'"><div class="l">'+l+'</div><div class="v">'+v+'</div></div>';
-  document.getElementById('mgKpi').innerHTML=k('Total',t.total)+k('Week off',t.weekOff,'warn')+k('Rostered',t.rostered)+k('Present',t.present,'ok')+k('Absent',t.absent,'bad')+k('Sick',t.sick,'sick')+k('Absenteeism',t.rostered?pctTxt(t.absPct):'—',t.absPct>=10?'bad':'')+(pend?k('Pending',pend,'warn'):'');
+  document.getElementById('mgKpi').innerHTML=k('Total',t.total)+k('Week off',t.weekOff,'warn')+k('Rostered',t.rostered)+k('Present',t.present,'ok')+k('Absent',t.absent,'bad')+k('Absenteeism',t.rostered?pctTxt(t.absPct):'—',t.absPct>=10?'bad':'')+(pend?k('Pending',pend,'warn'):'');
   const ssStatus=(sh,L)=>{if(!sh)return '';const g={};L.forEach(p=>{const k=p.store+'|'+p.date;g[k]=g[k]||p.confirmed;});const n=Object.keys(g).length,d=Object.values(g).filter(Boolean).length;
     const lbl=c.dates.length>1?' store-days':(c.stores.length>1?' stores':'');return '<span class="pill '+(d===n?'ok':'warn')+' xs">'+(n===1?(d?'Confirmed':'Pending'):d+'/'+n+lbl+' confirmed')+'</span>';};
   document.getElementById('mgShiftCard').innerHTML=shiftSummaryHtml(c.recs,{key:'ops|'+(c.stores.length===1?c.stores[0]:'all')+'|'+c.from+(c.from!==c.to?'|'+c.to:''),multi:true,noAgency:true,rerender:'renderMgr()',onStore:'openDetail',statusFn:ssStatus,extra:'<select class="sel" style="min-height:0;padding:4px 8px;font-size:12px" onchange="document.getElementById(\'mgRole\').value=this.value;renderMgr()">'+[...document.getElementById('mgRole').options].map(o=>'<option value="'+esc(o.value)+'"'+(o.value===c.role?' selected':'')+'>'+esc(o.text)+'</option>').join('')+'</select>',sub:(c.dates.length>1?'<b>'+c.dates.length+' days added together</b> (each person counted once per day) · pick a single day for daily figures · ':'')+(single?fmtDate(c.from):fmtDate(c.from,{day:'numeric',month:'short'})+' – '+fmtDate(c.to))+' · '+(c.stores.length===1?storeLabel(c.stores[0]):c.stores.length+' stores')+(SSUM.mode==='store'?' · click a store to see everyone\'s status':' · use the Store filter above for one store')});
@@ -100,7 +100,7 @@ function renderMgr(){
   renderStores();renderHeadcount();renderAnalysis();if(window.renderHourly)renderHourly();
   if(MG.detail) openDetail(MG.detail,true);
 }
-const DT_F=[['all','Everyone'],['out','Absent / sick'],['pend','Not marked'],['wo','Week off'],['p','Present']];
+const DT_F=[['all','Everyone'],['out','Absent'],['pend','Not marked'],['wo','Week off'],['p','Present']];
 function openDetail(code,keep){
   MG.detail=code;const c=MG.last;if(!c||!c.store[code])return;MG.dtF=MG.dtF||'all';
   const st=p=>p.status==='Week Off'?'wo':(p.status==='Absent'||p.status==='Sick Leave')?'out':p.confirmed?'p':'pend';
@@ -147,8 +147,8 @@ async function changePw(){
 }
 
 // ─── exports ───
-const HCSV=['Total','Week Off','Rostered','Present','Absent','Sick Leave','Absenteeism %'];
-const tcsv=t=>[t.total,t.weekOff,t.rostered,t.present,t.absent,t.sick,t.rostered?t.absPct.toFixed(1):''];
+const HCSV=['Total','Week Off','Rostered','Present','Absent','Absenteeism %'];
+const tcsv=t=>[t.total,t.weekOff,t.rostered,t.present,t.absent,t.rostered?t.absPct.toFixed(1):''];
 function fname(k){const c=MG.last;return 'Darkstore '+k+' '+c.from+(c.from!==c.to?' to '+c.to:'')+'.csv';}
 function exportStore(){
   const c=MG.last,rows=[['Store Code','Site','Days with roster','Days confirmed',...HCSV,...SHIFTS.flatMap(s=>[SHIFT_LBL[s]+' Present',SHIFT_LBL[s]+' Absent'])]];
@@ -198,7 +198,7 @@ async function exportMonth(){
 }
 function buildSheet(c,headFn,name,title){
   const dates=c.dates,ppl=new Map();
-  const code=p=>p.status==='Week Off'?'WO':!p.confirmed?'-':p.status==='Absent'?'A':p.status==='Sick Leave'?'SL':'P';
+  const code=p=>p.status==='Week Off'?'WO':!p.confirmed?'-':(p.status==='Absent'||p.status==='Sick Leave')?'A':'P';
   c.recs.forEach(p=>{const k=p.store+'|'+nk(p.name);
     if(!ppl.has(k))ppl.set(k,{store:p.store,site:p.site,name:p.name,designation:p.designation,vendor:p.vendor,shift:p.shift,cells:{}});
     ppl.get(k).cells[p.date]=code(p);});
@@ -212,18 +212,18 @@ function buildSheet(c,headFn,name,title){
   });
   const rows=[];
   if(title){rows.push(['Attendance '+title]);rows.push(['','','','','','','','','','',...dates.map(d=>dayName(d).slice(0,3))]);}
-  rows.push(['#','Emp ID','Store Code','Site','Name','Designation','Agency','Shift','Joining Date','Status',...dates.map(headFn),'Working Days (P)','Absent (A)','Sick Leave (SL)','Week Off (WO)','Pending','Absenteeism %']);
+  rows.push(['#','Emp ID','Store Code','Site','Name','Designation','Agency','Shift','Joining Date','Status',...dates.map(headFn),'Working Days (P)','Absent (A)','Week Off (WO)','Pending','Absenteeism %']);
   list.forEach((p,i)=>{
     const v=dates.map(d=>p.cells[d]||'');
     const n=x=>v.filter(y=>y.replace('*','')===x).length,P=n('P'),A=n('A'),S=n('SL'),W=n('WO'),pend=n('-');
-    rows.push([i+1,empIdOf(p.store,p.name,p.vendor),p.store,p.site,p.name,p.designation,p.vendor,SHIFT_LBL[p.shift]||p.shift,p.join||'',p.status||'',...v,P,A,S,W,pend,(P+A+S)?((A+S)/(P+A+S)*100).toFixed(1):'']);
+    rows.push([i+1,empIdOf(p.store,p.name,p.vendor),p.store,p.site,p.name,p.designation,p.vendor,SHIFT_LBL[p.shift]||p.shift,p.join||'',p.status||'',...v,P,A,W,pend,(P+A)?(A/(P+A)*100).toFixed(1):'']);
   });
   // per-date totals
   const tot=x=>dates.map(d=>list.filter(p=>(p.cells[d]||'').replace('*','')===x).length);
   rows.push([]);
-  [['Total P','P'],['Total A','A'],['Total SL','SL'],['Total WO','WO']].forEach(([l,x])=>rows.push(['','','','',l,'','','','','',...tot(x)]));
+  [['Total P','P'],['Total A','A'],['Total WO','WO']].forEach(([l,x])=>rows.push(['','','','',l,'','','','','',...tot(x)]));
   rows.push(['','','','','Absenteeism %','','','','','',...dates.map(d=>{const g=x=>list.filter(p=>(p.cells[d]||'').replace('*','')===x).length,P=g('P'),A=g('A')+g('SL');return (P+A)?(A/(P+A)*100).toFixed(1):'';})]);
-  rows.push([]);rows.push(['','','','','Key: P Present · A Absent · SL Sick Leave · WO Week Off · - not confirmed · N/A not joined yet / removed · blank = not on roster']);
+  rows.push([]);rows.push(['','','','','Key: P Present · A Absent · WO Week Off · - not confirmed · N/A not joined yet / removed · blank = not on roster']);
   writeAttendanceXlsx(list,dates,title,name).catch(err=>{console.warn('xlsx',err);downloadCsv(name,rows);toast('Excel could not be made, downloaded CSV instead',true);});
 }
 // ─── Attendance sheet as a formatted Excel file: one header row with dates, frozen, with filter; status colours ───
@@ -240,7 +240,7 @@ async function writeAttendanceXlsx(list,dates,title,name){
   toast('Preparing Excel…');
   await loadExcelJs();
   const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('Attendance',{views:[{state:'frozen',xSplit:5,ySplit:2}]});
-  const fixed=['#','Emp ID','Store Code','Site','Name','Designation','Agency','Shift','Joining Date','Status'],sum=['Working Days (P)','Absent (A)','Sick Leave (SL)','Week Off (WO)','Pending','Absent %'];
+  const fixed=['#','Emp ID','Store Code','Site','Name','Designation','Agency','Shift','Joining Date','Status'],sum=['Working Days (P)','Absent (A)','Week Off (WO)','Pending','Absent %'];
   const nF=fixed.length,nD=dates.length,nC=nF+nD+sum.length;
   const dh=d=>{const x=dOf(d);return (title?String(x.getDate()):pad(x.getDate())+'-'+MON3[x.getMonth()])+'\n'+dayName(d).slice(0,3);};
   const st=(SESSION&&SESSION.type==='site')?SESSION.store:document.getElementById('mgSite').value;
@@ -256,10 +256,10 @@ async function writeAttendanceXlsx(list,dates,title,name){
   // data rows
   list.forEach((p,i)=>{
     const v=dates.map(d=>p.cells[d]||''),n=x=>v.filter(y=>y===x).length,P=n('P'),A=n('A'),S=n('SL'),W=n('WO'),pend=n('-');
-    const r=ws.addRow([i+1,empIdOf(p.store,p.name,p.vendor),p.store,p.site,p.name,p.designation,p.vendor,SHIFT_LBL[p.shift]||p.shift,p.join?fmtDate(p.join,{day:'2-digit',month:'short',year:'numeric'}):'',p.status||'',...v,P,A,S,W,pend,(P+A+S)?+((A+S)/(P+A+S)*100).toFixed(1):'']);
+    const r=ws.addRow([i+1,empIdOf(p.store,p.name,p.vendor),p.store,p.site,p.name,p.designation,p.vendor,SHIFT_LBL[p.shift]||p.shift,p.join?fmtDate(p.join,{day:'2-digit',month:'short',year:'numeric'}):'',p.status||'',...v,P,A,W,pend,(P+A)?+(A/(P+A)*100).toFixed(1):'']);
     r.eachCell({includeEmpty:true},(c,ci)=>{c.border=box;c.font={size:10};
       if(ci>nF&&ci<=nF+nD){c.alignment={horizontal:'center'};const s=XL_ST[c.value];if(s){c.fill=fill(s[0]);c.font={size:10,bold:s[2],color:{argb:'FF'+s[1]}};}}
-      else if(ci>nF+nD){c.alignment={horizontal:'center'};if(ci===nF+nD+2&&A)c.font={size:10,bold:true,color:{argb:'FFC00000'}};if(ci===nF+nD+6&&c.value!==''&&c.value>=10)c.font={size:10,bold:true,color:{argb:'FFC00000'}};}
+      else if(ci>nF+nD){c.alignment={horizontal:'center'};if(ci===nF+nD+2&&A)c.font={size:10,bold:true,color:{argb:'FFC00000'}};if(ci===nF+nD+5&&c.value!==''&&c.value>=10)c.font={size:10,bold:true,color:{argb:'FFC00000'}};}
       if(ci===5)c.font={size:10,bold:true};});
     if(String(p.status).startsWith('Removed'))r.getCell(10).font={size:10,color:{argb:'FFC00000'}};
   });
@@ -268,12 +268,12 @@ async function writeAttendanceXlsx(list,dates,title,name){
   // per-date totals below (outside the filter)
   ws.addRow([]);
   const cnt=(d,x)=>list.filter(p=>p.cells[d]===x).length;
-  [['Total P','P','0B6B3D'],['Total A','A','C00000'],['Total SL','SL','5B3BB0'],['Total WO','WO','9A5B00']].forEach(([l,x,col])=>{
+  [['Total P','P','0B6B3D'],['Total A','A','C00000'],['Total WO','WO','9A5B00']].forEach(([l,x,col])=>{
     const r=ws.addRow(['','','','',l,'','','','','',...dates.map(d=>cnt(d,x))]);
     r.eachCell((c,ci)=>{c.font={bold:true,size:10,color:{argb:'FF'+col}};if(ci>nF)c.alignment={horizontal:'center'};});});
   const ar=ws.addRow(['','','','','Absent %','','','','','',...dates.map(d=>{const P=cnt(d,'P'),A=cnt(d,'A')+cnt(d,'SL');return (P+A)?+(A/(P+A)*100).toFixed(1):'';})]);
   ar.eachCell((c,ci)=>{c.font={bold:true,size:10,color:{argb:ci>nF&&c.value>=10?'FFC00000':'FF15202E'}};if(ci>nF)c.alignment={horizontal:'center'};});
-  ws.addRow([]);ws.addRow(['','','','','Key: P Present, A Absent, SL Sick Leave, WO Week Off, - not confirmed, N/A not joined yet or removed, blank not on roster']).getCell(5).font={italic:true,size:9,color:{argb:'FF7D8A9C'}};
+  ws.addRow([]);ws.addRow(['','','','','Key: P Present, A Absent, WO Week Off, - not confirmed, N/A not joined yet or removed, blank not on roster']).getCell(5).font={italic:true,size:9,color:{argb:'FF7D8A9C'}};
   // widths
   [5,12,10,14,26,16,13,9,13,16].forEach((w,i)=>ws.getColumn(i+1).width=w);
   for(let i=0;i<nD;i++)ws.getColumn(nF+1+i).width=title?5.5:8;
