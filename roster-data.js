@@ -156,6 +156,8 @@ function mergeEmps(store,people,by){
     const f={designation:x.designation,vendor:normVendor(x.vendor),shift:x.defShift||x.shift,start:x.start||'',end:x.end||'',weekOff:x.weekOff||''};
     if(!e){list.push(Object.assign({name:x.name,status:'Active',joinDate:x.joinDate||todayIso(),addedAt:now,addedBy:by,source:'roster'},f));res.added.push(x.name);}
     else{if(e.status==='Removed'){e.status='Active';e.reactivatedAt=now;delete e.removedAt;delete e.removedReason;res.reactivated.push(x.name);}
+      // the employee list is the master for agency and designation: a roster (old rows, uploads, copies) never changes them back
+      if(e.vendor&&agencyOf(e.vendor))delete f.vendor;if(e.designation)delete f.designation;
       Object.keys(f).forEach(k2=>{if(f[k2])e[k2]=f[k2];});
       if(x.joinDate&&(!e.joinDate||x.joinDate<e.joinDate))e.joinDate=x.joinDate;}
   });
@@ -246,7 +248,10 @@ function latestRoster(store,beforeOrOn){
 }
 async function saveRosterDates(store,byDate,by){
   const b=db.batch(),now=new Date().toISOString();
+  const ix={};(RD.emps[store]||[]).forEach(e=>{ix[nk(e.name)]=e;});
   Object.entries(byDate).forEach(([date,rows])=>{
+    // saved rows always carry the agency and designation from the employee list
+    rows=rows.map(x=>{const e=ix[nk(x&&x.name)];if(!e)return x;const y=Object.assign({},x);if(e.vendor&&agencyOf(e.vendor))y.vendor=e.vendor;if(e.designation)y.designation=e.designation;return y;});
     const doc=fixVendors({store,site:siteOf(store),date,rows:uniqRows(rows),updatedAt:now,by:by||store});
     RD.rosters[rosterKey(store,date)]=doc;
     b.set(db.collection('meta').doc(rosterKey(store,date)),doc);
