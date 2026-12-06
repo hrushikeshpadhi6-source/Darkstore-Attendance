@@ -21,7 +21,7 @@ async function openMgr(){
   document.getElementById('mgSite').onchange=renderMgr;document.getElementById('mgRole').onchange=renderMgr;
   document.getElementById('mgKpi').innerHTML='<div class="loading"><span class="spin"></span></div>';
   // Firebase reads: last 7 days and next 14 at open; older or later days load only when a wider range is picked
-  const lf=addDays(t,-7);
+  const lf=[addDays(t,-7),t.slice(0,8)+'01'].sort().pop(); // last 7 days, never before the 1st of this month; older days load when a range is picked
   await Promise.all([loadRosters(lf,addDays(t,14)),loadDays(lf,t),loadEmps()]);
   MG.loaded={from:lf,to:t,rto:addDays(t,14)};
   await backfillEmps();

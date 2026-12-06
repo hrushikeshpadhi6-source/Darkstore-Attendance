@@ -46,7 +46,8 @@ async function openSite(store){
   await loadStoreDocs(store,'rost__',t,t,RD.rosters).then(()=>loadStoreDocs(store,'rday__',t,t,RD.days)).catch(()=>{});
   if(getRoster(store,t)){loadMarks();siteTab('today');}
   // Firebase reads: only this store's own docs, by ID (about 100 reads), not every store's (about 800)
-  await Promise.all([loadStoreDocs(store,'rost__',addDays(t,-35),addDays(t,28),RD.rosters),loadStoreDocs(store,'rday__',addDays(t,-35),t,RD.days),loadEmps()]);
+  ST.loadedFrom=t.slice(0,8)+'01';ST.loadedTo=addDays(t,14); // this month and 2 weeks ahead; earlier or later days load only when opened
+  await Promise.all([loadStoreDocs(store,'rost__',ST.loadedFrom,ST.loadedTo,RD.rosters),loadStoreDocs(store,'rday__',ST.loadedFrom,t,RD.days),loadEmps()]);
   if(RD.err) toast('Could not load data: '+RD.err,true);
   await backfillEmps();
   syncRosterRemovals([store]).then(n=>{if(n&&!ST.dirty&&!ST.edit&&!ST.preview)renderSite();}).catch(()=>{}); // in the background
@@ -76,7 +77,7 @@ function loadMarks(){const d=getDay(SESSION.store,ST.date);ST.marks=Object.assig
 function isLocked(){return ST.date<todayIso()&&!ST.unlocked[ST.date];}
 async function setDate(v){if(!v)return;if(v>todayIso()){toast('Cannot mark a future date',true);v=todayIso();}
   // older than the 5 weeks loaded at login: load that day's roster and attendance first, so nothing saved is overwritten
-  if(v<addDays(todayIso(),-35)&&!getDay(SESSION.store,v)){document.getElementById('stToday').innerHTML='<div class="loading"><span class="spin"></span></div>';try{await loadStoreDocs(SESSION.store,'rost__',v,v,RD.rosters);await loadStoreDocs(SESSION.store,'rday__',v,v,RD.days);}catch(e){}}
+  if(v<(ST.loadedFrom||addDays(todayIso(),-35))&&!getDay(SESSION.store,v)){document.getElementById('stToday').innerHTML='<div class="loading"><span class="spin"></span></div>';try{await loadStoreDocs(SESSION.store,'rost__',v,v,RD.rosters);await loadStoreDocs(SESSION.store,'rday__',v,v,RD.days);}catch(e){}}
   ST.date=v;loadMarks();renderToday();}
 function shiftOfKey(k){const r=getRoster(SESSION.store,ST.date),x=r&&r.rows.find(y=>nk(y.name)===k);return x?x.shift:null;}
 const hm=iso=>new Date(iso).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
@@ -131,7 +132,7 @@ function markBlock(v,keys,slots,locked){
     keys.forEach(sk=>{const sg=slots[sk];h+='<tr class="slot"><td colspan="5"><div class="slot-row"><span>'+slotLbl(sk,sg)+'</span></div></td></tr>';
       sg.forEach(p=>{const k=pkey(p);
         h+='<tr class="st-'+(p.status==='Present'?'p':p.status==='Absent'?'a':p.status==='Sick Leave'?'s':'w')+'"><td><b>'+esc(p.name)+'</b>'+(isLead(p)?' <span class="role-tag">'+esc(p.role)+'</span>':'')+(p.woChanged?' <span class="wo-chg">WO changed</span>':'')+'</td><td class="meta-c">'+esc([p.designation,p.vendor].filter(Boolean).join(' · '))+'</td>';
-        if(p.rosterOff) h+='<td class="c"><button class="rd p'+(p.status==='Present'?' on':'')+'" onclick="mark(\''+k+'\',\'Working\')" title="Working on week off"></button></td><td class="c">—</td><td class="c"><button class="rd w'+(p.status==='Week Off'?' on':'')+'" onclick="mark(\''+k+'\',\'~\')"></button></td>';
+        if(p.rosterOff) h+='<td class="c"><button class="rd p'+(p.status==='Present'?' on':'')+'" onclick="mark(\''+k+'\',\'Working\')" title="Working on week off"></button></td><td class="c"><button class="rd a'+(p.status==='Absent'?' on':'')+'" onclick="mark(\''+k+'\',\'Absent\')" aria-label="Absent"></button></td><td class="c"><button class="rd w'+(p.status==='Week Off'?' on':'')+'" onclick="mark(\''+k+'\',\'~\')"></button></td>';
         else h+=MK.map(([val,c])=>'<td class="c"><button class="rd '+c+(p.status===val?' on':'')+'" onclick="mark(\''+k+'\',\''+val+'\')" aria-label="'+val+'"></button></td>').join('');
         h+='</tr>';});});
     return h+'</tbody></table></div>';
@@ -140,7 +141,7 @@ function markBlock(v,keys,slots,locked){
     let h='';
     keys.forEach(sk=>{const sg=slots[sk];h+='<div class="slot-h"><span>'+slotLbl(sk,sg)+'</span></div><div class="tiles"'+dis+'>';
       sg.forEach(p=>{const k=pkey(p),c=p.status==='Present'?'p':p.status==='Absent'?'a':p.status==='Sick Leave'?'s':'w';
-        const nxt=p.rosterOff?(p.status==='Week Off'?'Working':'~'):({Present:'Absent',Absent:'Week Off','Sick Leave':'Week Off','Week Off':'Present'})[p.status];
+        const nxt=p.rosterOff?(p.status==='Week Off'?'Working':p.status==='Present'?'Absent':'~'):({Present:'Absent',Absent:'Week Off','Sick Leave':'Week Off','Week Off':'Present'})[p.status];
         h+='<button class="tile '+c+'" onclick="mark(\''+k+'\',\''+nxt+'\')" title="Tap to change"><span class="tn">'+esc(p.name)+'</span><span class="tm">'+esc([isLead(p)?p.role:p.designation,p.vendor].filter(Boolean).join(' · '))+'</span><span class="ts">'+(p.status==='Sick Leave'?'Sick':p.status==='Week Off'?'WO':p.status)+(p.woChanged?' *':'')+'</span></button>';});
       h+='</div>';});
     return h+'<div class="tile-hint">Tap a card to cycle: Present → Absent → WO</div>';
@@ -151,7 +152,7 @@ function markBlock(v,keys,slots,locked){
     sg.forEach(p=>{const k=pkey(p);
       h+='<li class="pp'+(isLead(p)?' lead':'')+'"><div style="min-width:0"><div class="nm" data-role="'+esc(p.role)+'">'+esc(p.name)+'</div><div class="meta">'+esc([p.designation,p.vendor,p.time].filter(Boolean).join(' · '))+'</div></div>';
       const chg=p.woChanged?'<span class="wo-chg">WO changed</span>':'';
-      if(p.rosterOff) h+='<div class="row" style="gap:6px;justify-content:flex-end">'+chg+'<div class="seg"'+dis+'><button class="w'+(p.status==='Week Off'?' on':'')+'" onclick="mark(\''+k+'\',\'~\')">Week Off</button><button class="p'+(p.status==='Present'?' on':'')+'" onclick="mark(\''+k+'\',\'Working\')" title="Came to work on rostered week off">Working</button></div></div>';
+      if(p.rosterOff) h+='<div class="row" style="gap:6px;justify-content:flex-end">'+chg+'<div class="seg"'+dis+'><button class="w'+(p.status==='Week Off'?' on':'')+'" onclick="mark(\''+k+'\',\'~\')">Week Off</button><button class="p'+(p.status==='Present'?' on':'')+'" onclick="mark(\''+k+'\',\'Working\')" title="Came to work on rostered week off">Working</button><button class="a'+(p.status==='Absent'?' on':'')+'" onclick="mark(\''+k+'\',\'Absent\')" title="Was due on week off but is marked absent">Absent</button></div></div>';
       else h+='<div class="row" style="gap:6px;justify-content:flex-end">'+chg+'<div class="seg"'+dis+'>'+MK.map(([val,c,l])=>'<button class="'+c+(p.status===val?' on':'')+'" onclick="mark(\''+k+'\',\''+val+'\')">'+l+'</button>').join('')+'</div></div>';
       h+='</li>';});});
   return h+'</ul>';
@@ -182,9 +183,19 @@ async function doClearShift(sh,btn){
 }
 
 // ─── HISTORY ───
+// Load more of this store's days only when they are needed (keeps Firebase reads low)
+async function ensureSiteRange(from,to){
+  if(!SESSION||SESSION.type!=='site'||!ST.loadedFrom) return false;
+  const store=SESSION.store,e0=RD.err,jobs=[];
+  if(from&&from<ST.loadedFrom){const b=addDays(ST.loadedFrom,-1);ST.loadedFrom=from;jobs.push(loadStoreDocs(store,'rost__',from,b,RD.rosters),loadStoreDocs(store,'rday__',from,b,RD.days));}
+  if(to&&to>ST.loadedTo){const a=addDays(ST.loadedTo,1);ST.loadedTo=to;jobs.push(loadStoreDocs(store,'rost__',a,to,RD.rosters));}
+  if(!jobs.length) return false;
+  await Promise.all(jobs);RD.err=e0;return true;
+}
+async function histMore(){const f=ST.loadedFrom,p=addDays(f,-1),pm=p.slice(0,8)+'01';document.getElementById('stHist').innerHTML='<div class="loading"><span class="spin"></span> Loading '+MONTHS[+pm.slice(5,7)]+'…</div>';await ensureSiteRange(pm);renderHist();}
 function renderHist(){
-  const store=SESSION.store;let h='<div class="card"><div class="card-h"><h3>Last 5 weeks</h3><span class="sub">Click a day to open it</span></div><div class="tw"><table class="t"><thead><tr><th>Date</th><th>Day</th><th>Status</th><th class="n">Total</th><th class="n">WO</th><th class="n">Present</th><th class="n">Absent</th><th class="n">Absenteeism</th></tr></thead><tbody>';
-  for(let d=todayIso(),i=0;i<35;i++,d=addDays(d,-1)){
+  const store=SESSION.store,lf=ST.loadedFrom||addDays(todayIso(),-34);let h='<div class="card"><div class="card-h"><h3>From '+fmtDate(lf)+'</h3><span class="sub">Click a day to open it</span><button class="btn sm" onclick="histMore()">Show previous month</button></div><div class="tw"><table class="t"><thead><tr><th>Date</th><th>Day</th><th>Status</th><th class="n">Total</th><th class="n">WO</th><th class="n">Present</th><th class="n">Absent</th><th class="n">Absenteeism</th></tr></thead><tbody>';
+  for(let d=todayIso();d>=lf;d=addDays(d,-1)){
     const r=dayPeople(store,d),t=tally(r.people);
     const st=!r.hasRoster?'<span class="pill mute">No roster</span>':r.confirmed?'<span class="pill ok">Confirmed</span>':r.partial?'<span class="pill warn">'+r.done.length+'/'+r.shifts.length+' shifts</span>':'<span class="pill warn">Pending</span>';
     h+='<tr class="click" onclick="ST.date=\''+d+'\';loadMarks();siteTab(\'today\')"><td>'+fmtDate(d)+'</td><td>'+dayName(d).slice(0,3)+'</td><td>'+st+'</td>'+

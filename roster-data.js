@@ -296,7 +296,7 @@ function buildPeople(rows,m){
   return uniqRows(rows).map(x=>{
     const mk=m[nk(x.name)],def=x.start&&x.end?x.start+' - '+x.end:'';
     let status,time=x.off?'':(x.time||''),woChanged=false;
-    if(x.off){if(mk==='Working'){status='Present';time=def;woChanged=true;}else status='Week Off';}
+    if(x.off){if(mk==='Working'){status='Present';time=def;woChanged=true;}else if(mk==='Absent'){status='Absent';time=def;woChanged=true;}else status='Week Off';} // rostered week off marked Absent
     else if(mk==='Week Off'){status='Week Off';woChanged=true;}
     else status=(mk&&mk!=='Working')?mk:'Present';
     return {name:x.name,designation:x.designation,role:roleOf(x.designation),vendor:normVendor(x.vendor),shift:x.shift,time,status,woChanged,rosterOff:!!x.off};

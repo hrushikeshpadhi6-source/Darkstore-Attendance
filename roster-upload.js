@@ -11,6 +11,7 @@ function renderRoster(){
   const store=SESSION.store,el=document.getElementById('stRoster');
   document.getElementById('stFoot').hidden=true;
   if(!ST.rFrom)ST.rFrom=todayIso();
+  {const v=viewDates();if(window.ensureSiteRange&&ST.loadedFrom&&(v[0]<ST.loadedFrom||v[6]>ST.loadedTo)){el.innerHTML='<div class="loading"><span class="spin"></span> Loading…</div>';ensureSiteRange(v[0],v[6]).then(()=>renderRoster());return;}}
   const dates=viewDates(),missing=dates.filter(d=>!getRoster(store,d)),short=dates.filter(d=>rosterShort(store,d));
   let h='<div class="row mb"><label class="fld">Show 7 days from<input class="inp" type="date" value="'+ST.rFrom+'" onchange="if(this.value){ST.rFrom=this.value;ST.edit=null;renderRoster()}"/></label>'+
     '<button class="btn" onclick="ST.rFrom=addDays(ST.rFrom,-7);ST.edit=null;renderRoster()">‹ Prev</button><button class="btn" onclick="ST.rFrom=addDays(ST.rFrom,7);ST.edit=null;renderRoster()">Next ›</button>'+(missing.length||short.length?'<button class="btn pri" onclick="continueRoster()" title="Copy the same roster to days without one, and add the missing people to days with only a few people">Continue same roster</button>':'')+
@@ -37,7 +38,8 @@ function rosterShort(store,d){
   let mx=0;Object.values(RD.rosters).forEach(x=>{if(x&&x.store===store&&x.rows&&Math.abs(dOf(x.date)-dOf(d))<=14*864e5)mx=Math.max(mx,x.rows.length);});
   return mx>=4&&r.rows.length<mx*0.5;
 }
-function continueRoster(until){
+async function continueRoster(until){
+  {const v=viewDates(),e=until&&until>v[6]?until:v[6];if(window.ensureSiteRange&&ST.loadedFrom)await ensureSiteRange(addDays(v[0],-35),addDays(e,35));} // copy sources: same weekday up to 5 weeks back / ahead
   const store=SESSION.store,vd=viewDates(),span=until&&until>vd[6]?rangeDates(vd[0],until):vd;
   const all=span.filter(d=>(!getRoster(store,d)||rosterShort(store,d))&&!(ST.edit&&ST.edit[d])),ds=all.filter(d=>!dateLocked(d));
   if(!all.length){toast('Roster already saved for every day up to '+fmtShort(span[span.length-1]));return;}
