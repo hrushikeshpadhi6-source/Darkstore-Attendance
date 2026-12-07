@@ -283,6 +283,7 @@ async function writeAttendanceXlsx(list,dates,title,name){
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
   toast('Excel downloaded · '+list.length+' people');
 }
+function chgTxt(c){const s=x=>x==='Present'?'P':x==='Absent'?'A':x==='Week Off'?'WO':x;const d=new Date(c.at);return s(c.from)+' to '+s(c.to)+' on '+(isNaN(d)?'':d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}))+(c.by?' by '+c.by:'');}
 function exportDetail(){
   const c=MG.last,rows=[['Date','Day','Store Code','Site','Emp ID','Name','Designation','Role','Agency','Shift','Timing','Status','Week Off Changed','Day Confirmed']];
   c.recs.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.store.localeCompare(b.store)||SHIFTS.indexOf(a.shift)-SHIFTS.indexOf(b.shift)||a.name.localeCompare(b.name))

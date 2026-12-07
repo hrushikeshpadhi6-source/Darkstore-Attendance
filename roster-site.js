@@ -80,7 +80,11 @@ async function setDate(v){if(!v)return;if(v>todayIso()){toast('Cannot mark a fut
   if(v<(ST.loadedFrom||addDays(todayIso(),-35))&&!getDay(SESSION.store,v)){document.getElementById('stToday').innerHTML='<div class="loading"><span class="spin"></span></div>';try{await loadStoreDocs(SESSION.store,'rost__',v,v,RD.rosters);await loadStoreDocs(SESSION.store,'rday__',v,v,RD.days);}catch(e){}}
   ST.date=v;loadMarks();renderToday();}
 function shiftOfKey(k){const r=getRoster(SESSION.store,ST.date),x=r&&r.rows.find(y=>nk(y.name)===k);return x?x.shift:null;}
-const hm=iso=>new Date(iso).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+const hm=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});};
+const stS=s=>s==='Present'?'P':s==='Absent'||s==='Sick Leave'?'A':s==='Week Off'?'WO':s||'';
+// Confirmed with the latest save date and time
+function confPill(c){return c?'<span class="pill ok xs">Confirmed '+hm(c.at)+'</span>':'<span class="pill warn xs">Pending</span>';}
+const chgTag=p=>'';
 function renderToday(){
   const store=SESSION.store,el=document.getElementById('stToday'),foot=document.getElementById('stFoot');
   if(!ST.dirtyShifts)ST.dirtyShifts=new Set();
@@ -96,7 +100,7 @@ function renderToday(){
   else if(res.partial) h+='<div class="note warn"><b>'+res.done.length+' of '+res.shifts.length+' shifts confirmed.</b> Confirm each shift once its people have started — no need to wait for end of day.</div>';
   else h+='<div class="note warn"><b>No shift confirmed yet.</b> Everyone is Present by default. Mark only Absent or week-off changes, then press Confirm on that shift.</div>';
   if(locked) h+='<div class="row mb"><button class="btn" onclick="askPw(\'Editing a past day needs the admin password.\',()=>{ST.unlocked[ST.date]=true;renderToday();})">Unlock past day</button></div>';
-  h+=shiftSummaryHtml(res.people,{key:'today|'+store+'|'+ST.date,isConf:p=>!!res.sc[p.shift],sub:fmtDate(ST.date)+' · present / absent update as you mark',statusFn:sh=>sh?(res.sc[sh]?'<span class="pill ok xs">Confirmed '+hm(res.sc[sh].at)+'</span>':'<span class="pill warn xs">Pending</span>'):''});
+  h+=shiftSummaryHtml(res.people,{key:'today|'+store+'|'+ST.date,isConf:p=>!!res.sc[p.shift],sub:fmtDate(ST.date)+' · present / absent update as you mark',statusFn:sh=>sh?confPill(res.sc[sh]):''});
   const q=nk(ST.q),ppl=res.people.filter(p=>!q||nk(p.name).includes(q)||nk(p.vendor).includes(q));
   const order={'Supervisor':0,'Team Leader':1,'Associate':2,'Housekeeping':3,'Security':4};
   SHIFTS.forEach(sh=>{
@@ -104,7 +108,7 @@ function renderToday(){
     const g=ppl.filter(p=>p.shift===sh).sort((a,b)=>(order[a.role]-order[b.role])||a.name.localeCompare(b.name));
     const t=tally(all),conf=res.sc[sh],dirty=ST.dirtyShifts.has(sh);
     h+='<div class="card shift-grp"><div class="shift-h"><div><span>'+SHIFT_LBL[sh]+' shift</span> <span class="c">'+t.total+' total · '+t.weekOff+' WO · '+t.present+' P · '+(t.absent+t.sick)+' A</span></div>'+
-      '<div class="row" style="gap:8px">'+(conf?'<span class="pill ok xs">Confirmed '+hm(conf.at)+'</span>':'<span class="pill warn xs">Pending</span>')+(dirty?'<span class="pill bad xs">Unsaved</span>':'')+
+      '<div class="row" style="gap:8px">'+confPill(conf)+(dirty?'<span class="pill bad xs">Unsaved</span>':'')+
       (conf?'<button class="btn xs ghost"'+(locked?' disabled':'')+' onclick="doClearShift(\''+sh+'\',this)" title="Remove this confirmation — shift goes back to Pending">Clear</button>':'')+
       '<button class="btn xs '+(!conf||dirty?'pri':'')+'"'+(locked?' disabled':'')+' onclick="doConfirmShift(\''+sh+'\',this)">'+(conf?'Update ':'Confirm ')+SHIFT_LBL[sh]+'</button></div></div>';
     const slots={};g.forEach(p=>{const k=p.status==='Week Off'?'~WO':(p.time||'Working on week off');(slots[k]=slots[k]||[]).push(p);});
@@ -131,7 +135,7 @@ function markBlock(v,keys,slots,locked){
     let h='<div class="tw"><table class="t mk'+(locked?' lk':'')+'"><thead><tr><th>Name</th><th>Designation · Agency</th>'+MK.map(m=>'<th class="c">'+m[2]+'</th>').join('')+'</tr></thead><tbody>';
     keys.forEach(sk=>{const sg=slots[sk];h+='<tr class="slot"><td colspan="5"><div class="slot-row"><span>'+slotLbl(sk,sg)+'</span></div></td></tr>';
       sg.forEach(p=>{const k=pkey(p);
-        h+='<tr class="st-'+(p.status==='Present'?'p':p.status==='Absent'?'a':p.status==='Sick Leave'?'s':'w')+'"><td><b>'+esc(p.name)+'</b>'+(isLead(p)?' <span class="role-tag">'+esc(p.role)+'</span>':'')+(p.woChanged?' <span class="wo-chg">WO changed</span>':'')+'</td><td class="meta-c">'+esc([p.designation,p.vendor].filter(Boolean).join(' · '))+'</td>';
+        h+='<tr class="st-'+(p.status==='Present'?'p':p.status==='Absent'?'a':p.status==='Sick Leave'?'s':'w')+'"><td><b>'+esc(p.name)+'</b>'+(isLead(p)?' <span class="role-tag">'+esc(p.role)+'</span>':'')+(p.woChanged?' <span class="wo-chg">WO changed</span>':'')+(p.chg?' '+chgTag(p):'')+'</td><td class="meta-c">'+esc([p.designation,p.vendor].filter(Boolean).join(' · '))+'</td>';
         if(p.rosterOff) h+='<td class="c"><button class="rd p'+(p.status==='Present'?' on':'')+'" onclick="mark(\''+k+'\',\'Working\')" title="Working on week off"></button></td><td class="c"><button class="rd a'+(p.status==='Absent'?' on':'')+'" onclick="mark(\''+k+'\',\'Absent\')" aria-label="Absent"></button></td><td class="c"><button class="rd w'+(p.status==='Week Off'?' on':'')+'" onclick="mark(\''+k+'\',\'~\')"></button></td>';
         else h+=MK.map(([val,c])=>'<td class="c"><button class="rd '+c+(p.status===val?' on':'')+'" onclick="mark(\''+k+'\',\''+val+'\')" aria-label="'+val+'"></button></td>').join('');
         h+='</tr>';});});
@@ -151,7 +155,7 @@ function markBlock(v,keys,slots,locked){
     h+='<li class="slot-h"><span>'+slotLbl(sk,sg)+'</span></li>';
     sg.forEach(p=>{const k=pkey(p);
       h+='<li class="pp'+(isLead(p)?' lead':'')+'"><div style="min-width:0"><div class="nm" data-role="'+esc(p.role)+'">'+esc(p.name)+'</div><div class="meta">'+esc([p.designation,p.vendor,p.time].filter(Boolean).join(' · '))+'</div></div>';
-      const chg=p.woChanged?'<span class="wo-chg">WO changed</span>':'';
+      const chg=(p.woChanged?'<span class="wo-chg">WO changed</span>':'')+chgTag(p);
       if(p.rosterOff) h+='<div class="row" style="gap:6px;justify-content:flex-end">'+chg+'<div class="seg"'+dis+'><button class="w'+(p.status==='Week Off'?' on':'')+'" onclick="mark(\''+k+'\',\'~\')">Week Off</button><button class="p'+(p.status==='Present'?' on':'')+'" onclick="mark(\''+k+'\',\'Working\')" title="Came to work on rostered week off">Working</button><button class="a'+(p.status==='Absent'?' on':'')+'" onclick="mark(\''+k+'\',\'Absent\')" title="Was due on week off but is marked absent">Absent</button></div></div>';
       else h+='<div class="row" style="gap:6px;justify-content:flex-end">'+chg+'<div class="seg"'+dis+'>'+MK.map(([val,c,l])=>'<button class="'+c+(p.status===val?' on':'')+'" onclick="mark(\''+k+'\',\''+val+'\')">'+l+'</button>').join('')+'</div></div>';
       h+='</li>';});});
@@ -192,6 +196,8 @@ async function ensureSiteRange(from,to){
   if(!jobs.length) return false;
   await Promise.all(jobs);RD.err=e0;return true;
 }
+// History: shows when a confirmed day was changed later (latest update date and time)
+function histUpd(r){const u=Object.values(r.sc||{}).filter(c=>c&&c.first&&c.first!==c.at).map(c=>c.at).sort().pop();return u?' <span class="pill warn xs" title="Changed after confirming">Updated '+hm(u)+'</span>':'';}
 async function histMore(){const f=ST.loadedFrom,p=addDays(f,-1),pm=p.slice(0,8)+'01';document.getElementById('stHist').innerHTML='<div class="loading"><span class="spin"></span> Loading '+MONTHS[+pm.slice(5,7)]+'…</div>';await ensureSiteRange(pm);renderHist();}
 function renderHist(){
   const store=SESSION.store,lf=ST.loadedFrom||addDays(todayIso(),-34);let h='<div class="card"><div class="card-h"><h3>From '+fmtDate(lf)+'</h3><span class="sub">Click a day to open it</span><button class="btn sm" onclick="histMore()">Show previous month</button></div><div class="tw"><table class="t"><thead><tr><th>Date</th><th>Day</th><th>Status</th><th class="n">Total</th><th class="n">WO</th><th class="n">Present</th><th class="n">Absent</th><th class="n">Absenteeism</th></tr></thead><tbody>';

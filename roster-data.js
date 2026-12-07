@@ -329,7 +329,8 @@ function dayPeople(store,date,marks){
   const snapIn=new Set(snap.filter(p=>sc[p.shift]).map(p=>pk(p)+'|'+p.shift));
   let people=marks?[...fresh,...snap.filter(p=>sc[p.shift]&&!freshSh.has(p.shift))]
                   :[...snap.filter(p=>sc[p.shift]),...fresh.filter(p=>!sc[p.shift]||!snapIn.has(pk(p)+'|'+p.shift))];
-  people=uniqPeople(people,r?r.rows:[]).map(p=>Object.assign({},p,{confirmed:!!sc[p.shift]}));
+  const chgOf=new Map(snap.filter(p=>p.chg).map(p=>[nk(p.name)+'|'+p.shift,p.chg]));
+  people=uniqPeople(people,r?r.rows:[]).map(p=>Object.assign({},p,{confirmed:!!sc[p.shift]},!p.chg&&chgOf.get(nk(p.name)+'|'+p.shift)?{chg:chgOf.get(nk(p.name)+'|'+p.shift)}:{}));
   // agency and designation always as in the employee list now: an Edit shows on every day, past ones and exports too
   const EI=empIndex(store);
   people=people.map(p=>{const e=EI.get(nk(p.name));if(!e)return p;const d=e.designation?normDesig(e.designation):p.designation,v=e.vendor?normVendor(e.vendor):p.vendor;
@@ -347,7 +348,9 @@ async function clearShift(store,date,shift,by){
   const marks=Object.assign({},day.marks||{});Object.keys(marks).forEach(k=>{if(inShift.has(k))delete marks[k];});
   const people=snap.filter(p=>p.shift!==shift);
   const t=tally(people.filter(p=>sc[p.shift])),site=day.site||siteOf(store)||store,now=new Date().toISOString();
-  const doc=Object.assign({},day,{marks,shifts:sc,confirmed:false,people,clearedAt:now,clearedBy:by||store,
+  const prevSc=shiftsConf(day)[shift],cleared=Object.assign({},day.cleared||{});
+  if(prevSc)cleared[shift]={at:now,by:by||store,conf:prevSc,people:gone.map(p=>({name:p.name,status:p.status,chg:p.chg||null}))};
+  const doc=Object.assign({},day,{marks,shifts:sc,confirmed:false,people,cleared,clearedAt:now,clearedBy:by||store,
     counts:{total:t.total,weekOff:t.weekOff,present:t.present,absent:t.absent,sick:t.sick}});
   RD.days[dayKey(store,date)]=doc;
   const b=db.batch();b.set(db.collection('meta').doc(dayKey(store,date)),doc);
@@ -367,10 +370,17 @@ async function confirmShift(store,date,shift,marks,by){
   const merged=Object.assign({},day.marks||{});
   Object.keys(merged).forEach(k=>{if(inShift.has(k))delete merged[k];});
   Object.entries(marks||{}).forEach(([k,v])=>{if(inShift.has(k))merged[k]=v;});
-  sc[shift]={at:now,by:by||store};
+  const cl=day.cleared&&day.cleared[shift],was=prev[shift]||(cl&&cl.conf)||null;
+  // first confirmation is kept; later saves show as Updated with date and time
+  sc[shift]={at:now,by:by||store,first:was?(was.first||was.at):now,firstBy:was?(was.firstBy||was.by||''):(by||store)};
   const fresh=buildPeople(r.rows,merged),snap=day.people||[];
+  // who changed status after the shift was first confirmed: {from,to,at,by} kept on the person
+  const oldP=new Map((prev[shift]?snap.filter(p=>p.shift===shift):((cl&&cl.people)||[])).map(p=>[nk(p.name),p]));
   const people0=SHIFTS.flatMap(s=>{
-    if(s===shift) return fresh.filter(p=>p.shift===s);
+    if(s===shift) return fresh.filter(p=>p.shift===s).map(p=>{const o=was&&oldP.get(nk(p.name));if(!o)return p;
+      const a=o.status==='Sick Leave'?'Absent':o.status;
+      if(a!==p.status)return Object.assign({},p,{chg:{from:a,to:p.status,at:now,by:by||store}});
+      return o.chg?Object.assign({},p,{chg:o.chg}):p;});
     const old=snap.filter(p=>p.shift===s&&!movedIn.has(pk(p)));
     return prev[s]&&old.length?old:fresh.filter(p=>p.shift===s);
   }).map(p=>{const q=Object.assign({},p);delete q.confirmed;return q;});
