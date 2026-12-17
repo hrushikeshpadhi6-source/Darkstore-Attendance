@@ -2,13 +2,13 @@
 const MG={loaded:null,last:null,detail:null,tab:'ov'};
 function mgTab(t){
   MG.tab=t;document.querySelectorAll('#mgTabs .tab').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
-  const P={ov:'mgPaneOv',an:'mgPaneAn',hr:'mgPaneHr',ot:'mgPaneOt',emp:'mgPaneEmp',st:'mgPaneSt'};
+  const P={ov:'mgPaneOv',an:'mgPaneAn',hr:'mgPaneHr',ot:'mgPaneOt',wo:'mgPaneWo',emp:'mgPaneEmp',st:'mgPaneSt'};
   Object.entries(P).forEach(([k,id])=>document.getElementById(id).hidden=k!==t);
   document.getElementById('mgFilterCard').hidden=!(t==='ov'||t==='an'||t==='hr');
   ['mgFrom','mgTo'].forEach(id=>{const e=document.getElementById(id);if(t==='hr')e.removeAttribute('max');else{e.max=todayIso();if(e.value>e.max)e.value=e.max;}});
   if(t==='hr'&&window.hrEnter)hrEnter();
   if(t==='st'&&window.agRender)agRender();
-  if(t==='emp')renderEmployees('mgPaneEmp',null);else if(t==='ot')otEnter();else renderMgr();
+  if(t==='emp')renderEmployees('mgPaneEmp',null);else if(t==='ot')otEnter();else if(t==='wo')woEnter();else renderMgr();
 }
 
 async function openMgr(){
@@ -25,7 +25,7 @@ async function openMgr(){
   await Promise.all([loadRosters(lf,addDays(t,14)),loadDays(lf,t),loadEmps()]);
   MG.loaded={from:lf,to:t,rto:addDays(t,14)};
   await backfillEmps();
-  const rr=()=>{if(MG.tab==='ot')renderOt();else renderMgr();};
+  const rr=()=>{if(MG.tab==='ot')renderOt();else if(MG.tab==='wo')renderWo();else renderMgr();};
   window._unsubs=[listenRosters(addDays(t,-1),addDays(t,7),rr),listenDays(addDays(t,-1),t,rr),listenEmps(()=>{if(MG.tab==='emp')renderEmployees('mgPaneEmp',null);else if(MG.tab==='ot')renderOt();else renderHeadcount();})];
   rr();
   syncRosterRemovals().then(n=>{if(n&&SESSION&&SESSION.type==='mgr')rr();}).catch(()=>{}); // in the background, after the page shows
