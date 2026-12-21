@@ -51,6 +51,15 @@ function parseDateHead(v,mdy){
 const nk=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
 const sid=s=>String(s||'').trim().replace(/[\/#\[\]\.]/g,'-');
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+// Search boxes: re-render the list but keep the cursor in the box and the page where it was
+function liveSearch(inp,id,render){
+  const pos=inp.selectionStart,se=document.scrollingElement||document.documentElement,y=se.scrollTop,sc=[];
+  for(let p=inp.parentElement;p;p=p.parentElement)if(p.scrollTop)sc.push([p,p.scrollTop]);
+  render();
+  const n=document.getElementById(id);
+  if(n){try{n.focus({preventScroll:true});n.setSelectionRange(pos,pos);}catch(e){n.focus();}}
+  se.scrollTop=y;sc.forEach(([p,t])=>{if(document.body.contains(p))p.scrollTop=t;});
+}
 const tmo=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms||8000))]);
 function roleOf(desig){const d=nk(desig);if(/supervisor/.test(d))return 'Supervisor';if(/team\s*lead|^tl$/.test(d))return 'Team Leader';if(/house\s*-?\s*keep|cleaner/.test(d))return 'Housekeeping';if(/security|guard/.test(d))return 'Security';return 'Associate';}
 // Supervisors and Team Leaders are no longer tracked: hidden from attendance, reports, roster and employee views (data is kept)
@@ -147,14 +156,24 @@ function empIdOf(store,name,vendor){
   return e&&e.empId||'';
 }
 function empsOf(store,all){return (RD.emps[store]||[]).filter(e=>all||e.status!=='Removed');}
-async function saveEmps(store,list){fixVendors({list});ensureEmpIds(store,list);RD.emps[store]=list;return await safeCommit(db.collection('meta').doc(empKey(store)).set({store,list,updatedAt:new Date().toISOString()}),8000,'Employee save');}
+async function saveEmps(store,list){
+  const base=JSON.parse(JSON.stringify(RD.emps[store]||[]));fixVendors({list});
+  const mine=list.map(x=>Object.assign({},x));ensureEmpIds(store,list);RD.emps[store]=list;
+  const now=new Date().toISOString();
+  const res=await txWrite([db.collection('meta').doc(empKey(store))],([cur])=>{
+    const L=cur?fixVendors({list:cur.list||[]}).list:base;
+    const m=mergeByName(L,base,mine);ensureEmpIds(store,m);return [{store,list:m,updatedAt:now}];
+  },[{list:base}],'Employee save');
+  if(res&&res[0])RD.emps[store]=res[0].list;
+  return res?true:'slow';
+}
 // Add new names from a roster, update details of existing ones, re-activate removed ones that are rostered again
 function mergeEmps(store,people,by){
   const list=JSON.parse(JSON.stringify(RD.emps[store]||[])),now=new Date().toISOString(),res={added:[],reactivated:[],list};
   people.forEach(x=>{
     const k=nk(x.name),e=list.find(y=>nk(y.name)===k);
     const f={designation:x.designation,vendor:normVendor(x.vendor),shift:x.defShift||x.shift,start:x.start||'',end:x.end||'',weekOff:x.weekOff||''};
-    if(!e){list.push(Object.assign({name:x.name,status:'Active',joinDate:x.joinDate||todayIso(),addedAt:now,addedBy:by,source:'roster'},f));res.added.push(x.name);}
+    if(!e){list.push(Object.assign({name:x.name,status:'Active',joinDate:x.joinDate&&x.joinDate<todayIso()?x.joinDate:todayIso(),addedAt:now,addedBy:by,source:'roster'},f));res.added.push(x.name);}
     else{if(e.status==='Removed'){e.status='Active';e.reactivatedAt=now;delete e.removedAt;delete e.removedReason;res.reactivated.push(x.name);}
       // the employee list is the master for agency and designation: a roster (old rows, uploads, copies) never changes them back
       if(e.vendor&&agencyOf(e.vendor))delete f.vendor;if(e.designation)delete f.designation;
@@ -234,6 +253,32 @@ async function safeCommit(p,ms,what){
   if(r==='slow'){const t=window.toast;t&&t('Network is slow — still saving, keep this page open',true);done.catch(()=>{});}
   return r;
 }
+// Safe write: reads the latest saved copy just before writing (transaction) and merges our change into it,
+// so a save from another device at the same time is never overwritten. Offline: writes our version (sent when back online).
+async function txWrite(refs,build,local,what){
+  PENDING_WRITES++;let settled=false;
+  const run=db.runTransaction(async tx=>{const snaps=await Promise.all(refs.map(r=>tx.get(r)));
+    const docs=build(snaps.map(x=>x.exists?x.data():null));refs.forEach((r,i)=>{if(docs[i])tx.set(r,docs[i]);});return docs;});
+  const fin=run.finally(()=>{if(!settled){settled=true;PENDING_WRITES--;}});
+  try{
+    const r=await Promise.race([fin,new Promise(res=>setTimeout(()=>res('slow'),15000))]);
+    if(r==='slow'){toast('Network is slow, still saving, keep this page open',true);fin.catch(e=>toast((what||'Save')+' failed: '+e.message+', please try again',true));return null;}
+    return r;
+  }catch(e){
+    const off=e&&(e.code==='unavailable'||e.code==='deadline-exceeded'||/offline|network/i.test(e.message||''));
+    if(!off)throw e; // the screen that saved shows the error
+    const docs=build(local),b=db.batch();refs.forEach((r,i)=>{if(docs[i])b.set(r,docs[i]);});
+    await safeCommit(b.commit(),10000,what);return docs;
+  }
+}
+// rows / list merge by name: apply only what this device changed (added, edited, removed) onto the latest saved copy
+function mergeByName(latest,base,mine){
+  const key=x=>nk(x&&x.name),bm=new Map((base||[]).map(x=>[key(x),JSON.stringify(x)])),mm=new Map((mine||[]).map(x=>[key(x),x]));
+  const out=(latest||[]).filter(x=>!(bm.has(key(x))&&!mm.has(key(x)))); // removed here
+  mm.forEach((x,k)=>{if(bm.get(k)===JSON.stringify(x))return; // unchanged here: keep the latest saved version
+    const i=out.findIndex(y=>key(y)===k);if(i>=0)out[i]=x;else out.push(x);});
+  return out;
+}
 // ─── storage in 'meta' (allowed by Firestore rules); IDs start with the date so range reads need no index ───
 const DOCID=()=>firebase.firestore.FieldPath.documentId();
 function rangeQ(prefix,a,b){return db.collection('meta').where(DOCID(),'>=',prefix+a).where(DOCID(),'<=',prefix+b+'~');}
@@ -247,16 +292,26 @@ function latestRoster(store,beforeOrOn){
   return best||(beforeOrOn?latestRoster(store):null);
 }
 async function saveRosterDates(store,byDate,by){
-  const b=db.batch(),now=new Date().toISOString();
+  const now=new Date().toISOString(),refs=[],keys=[],base=[],mine=[];
   const ix={};(RD.emps[store]||[]).forEach(e=>{ix[nk(e.name)]=e;});
   Object.entries(byDate).forEach(([date,rows])=>{
     // saved rows always carry the agency and designation from the employee list
     rows=rows.map(x=>{const e=ix[nk(x&&x.name)];if(!e)return x;const y=Object.assign({},x);if(e.vendor&&agencyOf(e.vendor))y.vendor=e.vendor;if(e.designation)y.designation=e.designation;return y;});
-    const doc=fixVendors({store,site:siteOf(store),date,rows:uniqRows(rows),updatedAt:now,by:by||store});
-    RD.rosters[rosterKey(store,date)]=doc;
-    b.set(db.collection('meta').doc(rosterKey(store,date)),doc);
+    const k=rosterKey(store,date),doc=fixVendors({store,site:siteOf(store),date,rows:uniqRows(rows),updatedAt:now,by:by||store});
+    base.push(RD.rosters[k]?JSON.parse(JSON.stringify(RD.rosters[k])):null);mine.push(doc);
+    RD.rosters[k]=doc;refs.push(db.collection('meta').doc(k));keys.push(k);
   });
-  return await safeCommit(b.commit(),10000,'Roster save');
+  if(!refs.length) return true;
+  const res=[];
+  for(let i=0;i<refs.length;i+=200){ // a transaction handles up to 500 docs: save in parts
+    const R=refs.slice(i,i+200),B=base.slice(i,i+200),M=mine.slice(i,i+200);
+    const out=await txWrite(R,curs=>curs.map((cur,j)=>{
+      const b=B[j]&&B[j].rows,m=M[j];if(!cur||!b)return m; // new day, or no earlier copy here: save as is
+      return Object.assign({},m,{rows:uniqRows(mergeByName(fixVendors({rows:cur.rows||[]}).rows,b,m.rows))});
+    }),B.map(()=>null),'Roster save');
+    if(out)out.forEach((d,j)=>{if(d)RD.rosters[keys[i+j]]=d;});res.push(out);
+  }
+  return res.every(Boolean)?true:'slow';
 }
 async function loadRosters(from,to){
   try{const s=await tmo(rangeQ('rost__',from,to).get(),12000);if(s)s.docs.forEach(d=>{RD.rosters[d.id]=fixVendors(d.data());});}
@@ -284,8 +339,8 @@ function listenDays(from,to,cb){const f=snapInto(RD.days);return rangeQ('rday__'
 // marks: 'Absent' | 'Sick Leave' | 'Week Off' (week off moved to today) | 'Working' (came in on rostered week off)
 // One row per person: same name listed twice in a roster → last one wins
 // Person key = name + agency, so two different people who share a name (different agency) are never merged
-function pk(x){return nk(x.name)+'|'+nk(normVendor(x.vendor));}
-function uniqRows(rows){const m=new Map();(rows||[]).forEach(x=>{const k=pk(x)+'|'+nk(x.designation);if(m.has(k))m.delete(k);m.set(k,x);});return [...m.values()];}
+function pk(x){return nk(x.name);} // one person per name per store per day: an agency or designation change never makes a second entry
+function uniqRows(rows){const m=new Map();(rows||[]).forEach(x=>{const k=pk(x);if(m.has(k))m.delete(k);m.set(k,x);});return [...m.values()];}
 // One entry per person per day: if a name appears in more than one shift (shift changed after a roster re-upload),
 // the shift in the current roster wins; otherwise the later entry wins.
 function uniqPeople(people,rows){
@@ -341,30 +396,39 @@ function dayPeople(store,date,marks){
   return {hasRoster:true,confirmed:shs.length>0&&done.length===shs.length,partial:done.length>0&&done.length<shs.length,day,sc,shifts:shs,done,people};
 }
 async function clearShift(store,date,shift,by){
-  const day=getDay(store,date);if(!day) return null;
-  const r=getRoster(store,date),sc=Object.assign({},shiftsConf(day));delete sc[shift];
-  const snap=day.people||[],gone=snap.filter(p=>p.shift===shift);
+  const local=getDay(store,date);if(!local) return null;
+  const r=getRoster(store,date),now=new Date().toISOString();let gone=[];
+  const build=day=>{
+  const sc=Object.assign({},shiftsConf(day));delete sc[shift];
+  const snap=day.people||[];gone=snap.filter(p=>p.shift===shift);
   const inShift=new Set([...gone.map(p=>nk(p.name)),...(r?r.rows.filter(x=>x.shift===shift).map(x=>nk(x.name)):[])]);
   const marks=Object.assign({},day.marks||{});Object.keys(marks).forEach(k=>{if(inShift.has(k))delete marks[k];});
   const people=snap.filter(p=>p.shift!==shift);
-  const t=tally(people.filter(p=>sc[p.shift])),site=day.site||siteOf(store)||store,now=new Date().toISOString();
+  const t=tally(people.filter(p=>sc[p.shift]));
   const prevSc=shiftsConf(day)[shift],cleared=Object.assign({},day.cleared||{});
   if(prevSc)cleared[shift]={at:now,by:by||store,conf:prevSc,people:gone.map(p=>({name:p.name,status:p.status,chg:p.chg||null}))};
-  const doc=Object.assign({},day,{marks,shifts:sc,confirmed:false,people,cleared,clearedAt:now,clearedBy:by||store,
+  return Object.assign({},day,{marks,shifts:sc,confirmed:false,people,cleared,clearedAt:now,clearedBy:by||store,
     counts:{total:t.total,weekOff:t.weekOff,present:t.present,absent:t.absent,sick:t.sick}});
-  RD.days[dayKey(store,date)]=doc;
-  const b=db.batch();b.set(db.collection('meta').doc(dayKey(store,date)),doc);
+  };
+  RD.days[dayKey(store,date)]=build(local);
+  const res=await txWrite([db.collection('meta').doc(dayKey(store,date))],([cur])=>[build(cur?fixVendors(cur):local)],[local],'Clear shift');
+  const doc=(res&&res[0])||RD.days[dayKey(store,date)];RD.days[dayKey(store,date)]=doc;
+  const site=doc.site||siteOf(store)||store;
+  const b=db.batch();
   const dt=dOf(date),y=dt.getFullYear(),mo=dt.getMonth()+1,dd=dt.getDate();
   gone.forEach(p=>{const sh=SHIFT_ABC[p.shift]||p.shift;
     const id=[site,y,mo,dd,sh,p.name].map(x=>String(x??'').trim().replace(/[\/#\[\]\.]/g,'-')).join('|');
     b.delete(db.collection('attendance').doc(id));});
-  await safeCommit(b.commit(),10000,'Clear shift');
+  if(gone.length)await safeCommit(b.commit(),10000,'Clear shift');
   return doc;
 }
 async function confirmShift(store,date,shift,marks,by){
-  const day=getDay(store,date)||{},r=getRoster(store,date);
+  const r=getRoster(store,date);
   if(!r) throw new Error('No roster for this date');
-  const prev=shiftsConf(day),sc=Object.assign({},prev),now=new Date().toISOString();
+  const now=new Date().toISOString(),local=getDay(store,date)||{};
+  // built on the latest saved day, so another shift confirmed at the same time on another device is kept
+  const build=day=>{
+  const prev=shiftsConf(day),sc=Object.assign({},prev);
   const inShift=new Set(r.rows.filter(x=>x.shift===shift).map(x=>nk(x.name)));
   const movedIn=new Set(r.rows.filter(x=>x.shift===shift).map(pk));
   const merged=Object.assign({},day.marks||{});
@@ -387,11 +451,14 @@ async function confirmShift(store,date,shift,marks,by){
   const people=uniqPeople(people0,r.rows);
   const shs=SHIFTS.filter(s=>people.some(p=>p.shift===s)),all=shs.every(s=>sc[s]);
   const t=tally(people.filter(p=>sc[p.shift])),site=siteOf(store)||store;
-  const doc={store,site,date,marks:merged,shifts:sc,confirmed:all,confirmedAt:now,by:by||store,people,
+  return {store,site,date,marks:merged,shifts:sc,confirmed:all,confirmedAt:now,by:by||store,people,
     counts:{total:t.total,weekOff:t.weekOff,present:t.present,absent:t.absent,sick:t.sick}};
-  RD.days[dayKey(store,date)]=doc;
+  };
+  RD.days[dayKey(store,date)]=build(local);
+  const res=await txWrite([db.collection('meta').doc(dayKey(store,date))],([cur])=>[build(cur?fixVendors(cur):{})],[local],'Shift confirmation');
+  const doc=(res&&res[0])||RD.days[dayKey(store,date)];RD.days[dayKey(store,date)]=doc;
+  const people=doc.people,site=doc.site;
   const b=db.batch();
-  b.set(db.collection('meta').doc(dayKey(store,date)),doc);
   // Mirror this shift into the classic 'attendance' collection so old History/Reports stay complete
   const dt=dOf(date),y=dt.getFullYear(),mo=dt.getMonth()+1,dd=dt.getDate();
   people.filter(p=>p.shift===shift).forEach(p=>{

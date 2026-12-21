@@ -8,6 +8,7 @@ function mgTab(t){
   ['mgFrom','mgTo'].forEach(id=>{const e=document.getElementById(id);if(t==='hr')e.removeAttribute('max');else{e.max=todayIso();if(e.value>e.max)e.value=e.max;}});
   if(t==='hr'&&window.hrEnter)hrEnter();
   if(t==='st'&&window.agRender)agRender();
+  if(t==='st'&&window.setRender)setRender();
   if(t==='emp')renderEmployees('mgPaneEmp',null);else if(t==='ot')otEnter();else if(t==='wo')woEnter();else renderMgr();
 }
 

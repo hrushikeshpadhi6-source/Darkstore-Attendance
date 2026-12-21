@@ -21,6 +21,7 @@ function renderRoster(){
     :'<div class="note ok"><b>Roster uploaded for all 7 days.</b></div>';
   const lost=missingActive(store,dates);
   if(lost.length) h+='<div class="note warn" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span><b>'+lost.length+' active employee(s) not on the roster:</b> '+lost.slice(0,8).map(x=>esc(x.e.name)+' ('+x.days.map(d=>fmtShort(d).slice(4)).join(', ')+')').join('; ')+(lost.length>8?' and '+(lost.length-8)+' more':'')+'</span><button class="btn sm pri" onclick="addMissingActive()">Add them to these days</button></div>';
+  h+=rvNotes(store,dates);
   if(short.length) h+='<div class="note warn"><b>Only a few people on '+short.length+' day(s):</b> '+short.map(d=>fmtShort(d)+' ('+getRoster(store,d).rows.length+')').join(', ')+'. Press Continue same roster to add the missing people.</div>';
   h+='<div class="card"><div class="card-h"><div><h3>Upload roster</h3><div class="sub">CSV or Excel · one row per person · one column per date</div></div><button class="btn sm" onclick="downloadTemplate()">Download template ('+fmtShort(dates[0])+' – '+fmtShort(dates[6])+')</button></div><div class="card-b">'+
     '<label class="drop" ondragover="event.preventDefault();this.classList.add(\'over\')" ondragleave="this.classList.remove(\'over\')" ondrop="event.preventDefault();this.classList.remove(\'over\');onRosterFile(event.dataTransfer.files[0])">'+
@@ -80,6 +81,42 @@ function missingActive(store,dates){
   dates.forEach(d=>{if(d<todayIso())return;const rows=rowsFor(d);if(!rows||!rows.length)return;const have=new Set(rows.map(x=>nk(x.name)));
     activeOn(store,d).forEach(e=>{if(have.has(nk(e.name)))return;const k=nk(e.name);if(!m.has(k))m.set(k,{e,days:[]});m.get(k).days.push(d);});});
   return [...m.values()];
+}
+// Roster names that do not match the employee list: not in Employees at all, listed as Sup/TL (hidden), or removed but still on later roster days
+function rosterVsEmps(store,dates){
+  const em=new Map(empsOf(store,true).map(e=>[nk(e.name),e])),notIn=new Map(),lead=new Map(),gone=new Map();
+  dates.forEach(d=>{const r=getRoster(store,d);if(!r||!r.rows)return;
+    r.rows.forEach(x=>{const k=nk(x.name);if(!k)return;const e=em.get(k);
+      if(!e){if(!notIn.has(k))notIn.set(k,x);}
+      else if(e.status==='Removed'){if(d>=todayIso()&&isGone(store,x.name,d)){if(!gone.has(k))gone.set(k,{e,days:[]});gone.get(k).days.push(d);}}
+      else if(isLeadDesig(e.designation)&&!isLeadDesig(x.designation)){if(!lead.has(k))lead.set(k,{e,x});}});});
+  return {notIn:[...notIn.values()],lead:[...lead.values()],gone:[...gone.values()]};
+}
+function rvNotes(store,dates){
+  const v=rosterVsEmps(store,dates);let h='';
+  const box=(txt,btn)=>'<div class="note warn" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>'+txt+'</span>'+btn+'</div>';
+  if(v.notIn.length) h+=box('<b>'+v.notIn.length+' on the roster but not in Employees:</b> '+v.notIn.map(x=>esc(x.name)).join(', '),'<button class="btn sm pri" onclick="rvAddEmps()">Add to Employees</button>');
+  if(v.lead.length) h+=box('<b>'+v.lead.length+' listed as Supervisor / TL in Employees, so hidden:</b> '+v.lead.map(x=>esc(x.e.name)).join(', '),'<button class="btn sm pri" onclick="rvFixLead()">Change to roster designation</button>');
+  if(v.gone.length) h+=box('<b>'+v.gone.length+' removed but still on the roster:</b> '+v.gone.map(x=>esc(x.e.name)+' ('+x.days.map(d=>fmtShort(d).slice(4)).join(', ')+')').join('; '),'<button class="btn sm" onclick="rvTakeOff()">Take off roster</button>');
+  return h;
+}
+async function rvAddEmps(){
+  const store=SESSION.store,{notIn}=rosterVsEmps(store,viewDates());if(!notIn.length)return;
+  if(elsewhereBlock(activeElsewhere(store,notIn.map(x=>x.name))))return;
+  const em=mergeEmps(store,notIn.map(x=>({name:x.name,designation:x.designation,vendor:x.vendor,defShift:x.defShift||x.shift,weekOff:x.weekOff,start:x.start,end:x.end})),store);
+  try{await saveEmps(store,em.list);toast('Added to Employees: '+notIn.map(x=>x.name).join(', '));renderRoster();}catch(e){toast('Save failed: '+e.message,true);}
+}
+async function rvFixLead(){
+  const store=SESSION.store,{lead}=rosterVsEmps(store,viewDates());if(!lead.length)return;
+  const list=JSON.parse(JSON.stringify(RD.emps[store]||[]));
+  lead.forEach(({e,x})=>{const y=list.find(z=>nk(z.name)===nk(e.name));if(y)y.designation=normDesig(x.designation);});
+  try{await saveEmps(store,list);toast('Designation updated for '+lead.length+' employee(s)');renderRoster();}catch(err){toast('Save failed: '+err.message,true);}
+}
+async function rvTakeOff(){
+  const store=SESSION.store,{gone}=rosterVsEmps(store,viewDates());if(!gone.length)return;
+  const keys=new Set(gone.map(x=>nk(x.e.name))),days=[...new Set(gone.flatMap(x=>x.days))],byDate={};
+  days.forEach(d=>{const r=getRoster(store,d);if(r)byDate[d]=r.rows.filter(y=>!keys.has(nk(y.name)));});
+  try{await saveRosterDates(store,byDate,store);ST.edit=null;toast('Taken off '+days.length+' roster day(s)');renderRoster();}catch(e){toast('Save failed: '+e.message,true);}
 }
 function addMissingActive(){
   const store=SESSION.store,lost=missingActive(store,viewDates());if(!lost.length)return;
@@ -173,6 +210,7 @@ async function onRosterFile(file){
       if(!shift) errs.push('Shift missing — use DAY, EVENING or NIGHT');
       const k=nk(name);if(seen[k])errs.push('Duplicate of row '+seen[k]);else seen[k]=hi+ri+2;
       const blank=dcols.filter(d=>!cells[d.date]).length;if(blank&&!errs.length)warns.push(blank+' blank day(s) — not on roster those days');
+      if(isLeadDesig(g('designation')))errs.push('Supervisor / TL are not used, remove this row');
       if(!g('vendor'))errs.push('Agency missing, it is required');else if(!agencyOf(g('vendor')))errs.push('Agency "'+g('vendor')+'" is not in the agency list');
       if(dcols.length>=7){const offs=Object.values(cells).filter(c=>c&&c.off).length;if(offs===0)warns.push('No week off in this week');else if(offs>1)warns.push(offs+' week offs in this week — normally 1');}
       const sc=g('store').toUpperCase();if(sc&&sc!==SESSION.store)errs.push('Store code '+sc+' — you are logged in as '+SESSION.store);
@@ -266,7 +304,7 @@ function addPersonForm(){
     '<label class="fld">Start<input class="inp" id="apStart" placeholder="8:00 AM" style="width:90px"/></label>'+
     '<label class="fld">End<input class="inp" id="apEnd" placeholder="5:00 PM" style="width:90px"/></label>'+
     '<label class="fld">Week Off<select class="sel" id="apWo"><option value="">None</option>'+DAYS.map(d=>'<option>'+d+'</option>').join('')+'</select></label>'+
-    '<label class="fld">Joining date<input class="inp" type="date" id="apJoin" value="'+(viewDates().filter(editable)[0]||todayIso())+'"/></label>'+
+    '<label class="fld">Joining date<input class="inp" type="date" id="apJoin" max="'+todayIso()+'" value="'+[viewDates().filter(editable)[0]||todayIso(),todayIso()].sort()[0]+'"/></label>'+
     '<button class="btn pri" onclick="addPerson()">Add</button><button class="btn" onclick="document.getElementById(\'addForm\').innerHTML=\'\'">Cancel</button></div>';
   document.getElementById('apName').focus();
 }
@@ -276,6 +314,7 @@ async function addPerson(){
   if(!agencyOf(g('apVendor'))){toast('Pick the agency, it is required',true);return;}
   if(elsewhereBlock(activeElsewhere(SESSION.store,[name])))return;
   const join=g('apJoin')||todayIso(),store=SESSION.store,vd=viewDates();
+  if(join>todayIso()){toast('Joining date can not be after today',true);return;}
   if(join>vd[6]){toast('Joining date is after the days shown',true);return;}
   // past joining date: needs the admin password, then fills every saved roster day from the joining date
   if(join<todayIso()&&!ST.unlocked.rosterPast){askPw('Adding someone from a past joining date needs the admin password.',()=>{ST.unlocked.rosterPast=true;addPerson();});return;}

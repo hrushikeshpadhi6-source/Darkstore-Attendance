@@ -24,9 +24,12 @@ function renderEmployees(elId,scope){
   const hc=headcountHtml(act,!scope&&!EMP.store);
   let k='<div class="kpis">'+[['Active',act.length,''],['Associates',rc('Associate'),''],['Housekeeping',rc('Housekeeping'),''],['Security',rc('Security'),''],['Removed',list.length-act.length,'bad']].map(([l,v,c])=>'<div class="kpi '+c+'"><div class="l">'+l+'</div><div class="v">'+v+'</div></div>').join('')+'</div>';
   h=k+hc;
+  // joining date after today is not possible: flag it so it can be corrected
+  const fut=act.filter(e=>e.joinDate&&e.joinDate>todayIso());
+  if(fut.length) h+='<div class="note bad" style="margin-bottom:12px"><b>'+fut.length+' employee(s) with a joining date after today:</b> '+fut.map(e=>'<a href="#" onclick="event.preventDefault();empForm(\''+esc(e.store)+'\',\''+esc(nk(e.name)).replace(/'/g,"\\'")+'\')" style="color:inherit;text-decoration:underline">'+esc(e.name)+' ('+esc(e.store)+', '+fmtDate(e.joinDate,{day:'numeric',month:'short'})+')</a>').join(', ')+'. Click a name, set the real joining date and tick Add to roster from today if they are working.</div>';
   h+='<div class="note" style="margin-bottom:12px"><b>Remove</b> when someone leaves: resigned, terminated, absconded or transferred. Their past attendance stays in reports. &nbsp;·&nbsp; <b>Delete</b> only when someone was added by mistake: it wipes them from the employee list, every roster day, attendance and OT, and needs the delete password.</div>';
   h+='<div class="card"><div class="card-h"><div class="row" style="gap:8px">'+
-    '<input class="inp" placeholder="Search name, agency, designation" value="'+esc(EMP.q)+'" oninput="EMP.q=this.value;empRerender()" style="width:230px"/>'+
+    '<input class="inp" id="empQ" placeholder="Search name, agency, designation" value="'+esc(EMP.q)+'" oninput="empSearch(this)" autocomplete="off" style="width:230px"/>'+
     '<select class="sel" onchange="EMP.status=this.value;empRerender()">'+['Active','Removed','All'].map(s=>'<option'+(s===EMP.status?' selected':'')+'>'+s+'</option>').join('')+'</select>'+
     (scope?'':'<select class="sel" onchange="EMP.store=this.value;empRerender()"><option value="">All stores</option>'+storeList().map(c=>'<option value="'+esc(c)+'"'+(c===EMP.store?' selected':'')+'>'+esc(storeLabel(c))+'</option>').join('')+'</select>')+
     '<select class="sel" onchange="EMP.vendor=this.value;empRerender()"><option value="">All agencies</option>'+vendorsKnown().map(v=>'<option'+(v===EMP.vendor?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select></div>'+
@@ -34,7 +37,7 @@ function renderEmployees(elId,scope){
     '<div id="empForm"></div><div class="tw"><table class="t"><thead><tr>'+EMP_COLS.filter(c=>!scope||c[0]!=='store').map(([k,l])=>{const on=EMP.sort?EMP.sort.k===k:(k==='shift'||k==='timing');return '<th class="srt'+(on?' on':'')+'" onclick="empSort(\''+k+'\')" title="Sort by '+l+'">'+l+(EMP.sort&&EMP.sort.k===k?(EMP.sort.dir>0?' ↑':' ↓'):'')+'</th>';}).join('')+'<th>'+(EMP.sort?'<button class="btn ghost xs" onclick="EMP.sort=null;empRerender()">By shift timing</button>':'')+'</th></tr></thead><tbody>'+
     (vis.length?vis.map((e,i)=>{const k=esc(nk(e.name)).replace(/'/g,"\\'"),s=esc(e.store);
       const grp=!EMP.sort&&(i===0||vis[i-1].shift!==e.shift)?'<tr class="grp"><td colspan="'+(scope?10:11)+'">'+esc(SHIFT_LBL[e.shift]||'No shift')+' shift<span>'+vis.filter(x=>x.shift===e.shift).length+'</span></td></tr>':'';
-      return grp+'<tr>'+(scope?'':'<td class="mono">'+s+'</td>')+'<td class="mono">'+esc(e.empId||'—')+'</td><td><b>'+esc(e.name)+'</b></td><td>'+esc(e.designation)+'</td><td>'+esc(e.vendor||'—')+'</td><td>'+esc(SHIFT_LBL[e.shift]||'—')+'</td><td>'+esc(e.start&&e.end?e.start+' - '+e.end:'—')+'</td><td>'+esc(e.weekOff||'—')+'</td><td>'+(e.joinDate?fmtDate(e.joinDate):'—')+'</td>'+
+      return grp+'<tr>'+(scope?'':'<td class="mono">'+s+'</td>')+'<td class="mono">'+esc(e.empId||'—')+'</td><td><b>'+esc(e.name)+'</b></td><td>'+esc(e.designation)+'</td><td>'+esc(e.vendor||'—')+'</td><td>'+esc(SHIFT_LBL[e.shift]||'—')+'</td><td>'+esc(e.start&&e.end?e.start+' - '+e.end:'—')+'</td><td>'+esc(e.weekOff||'—')+'</td><td>'+(e.joinDate?fmtDate(e.joinDate)+(e.joinDate>todayIso()&&e.status!=='Removed'?' <span class="pill bad xs" title="Joining date after today">Future</span>':''):'—')+'</td>'+
         '<td>'+(e.status==='Removed'?'<span class="pill bad" title="'+esc(e.removedReason||'')+'">Removed '+(e.removedAt?fmtDate(e.removedAt.slice(0,10),{day:'numeric',month:'short'}):'')+'</span>':'<span class="pill ok">Active</span>')+'</td>'+
         '<td style="text-align:right"><button class="btn ghost sm" onclick="empForm(\''+s+'\',\''+k+'\')">Edit</button>'+(e.status==='Removed'?'<button class="btn ghost sm" onclick="empRestore(\''+s+'\',\''+k+'\')">Restore</button>':'<button class="btn ghost sm" style="color:var(--bad)" onclick="empRemove(\''+s+'\',\''+k+'\')">Remove</button>')+'<button class="btn ghost sm" style="color:var(--bad)" title="Added by mistake: delete for good, with all roster days, attendance and OT" onclick="empDelete(\''+s+'\',\''+k+'\')">Delete</button></td></tr>';}).join('')
       :'<tr><td colspan="11" class="empty">'+(list.length?'No one matches':'No employees yet — they are added automatically when a roster is uploaded, or use Add employee')+'</td></tr>')+
@@ -42,6 +45,7 @@ function renderEmployees(elId,scope){
   el.innerHTML=h;
 }
 function empRerender(){EMP.form=null;renderEmployees(EMP.el,EMP.scope);}
+function empSearch(inp){EMP.q=inp.value;liveSearch(inp,'empQ',empRerender);}
 
 function empForm(store,key){
   const e=key?(RD.emps[store]||[]).find(x=>nk(x.name)===key):null;
@@ -73,6 +77,7 @@ async function empSave(){
   if((start&&parseHour(start)==null)||(end&&parseHour(end)==null)){toast('Timing like 8:00 AM',true);return;}
   const old=EMP.form.key?(RD.emps[store]||[]).find(x=>nk(x.name)===EMP.form.key):null;
   if(!agencyOf(g('efVendor'))){toast('Pick the agency, it is required',true);return;}
+  if(g('efJoin')&&g('efJoin')>todayIso()){toast('Joining date can not be after today',true);return;}
   const f={designation:normDesig(g('efDesig')),vendor:agencyOf(g('efVendor')),shift:g('efShift'),start,end,weekOff:g('efWo'),joinDate:g('efJoin')||(old&&old.joinDate)||todayIso()};
   const pastBox=document.getElementById(EMP.form.key?'efPast':'efRoster'),fillPast=!!(pastBox&&pastBox.checked)&&f.joinDate<todayIso();
   if(fillPast&&!ST.unlocked.rosterPast){askPw('Adding '+name+' to past days from '+fmtDate(f.joinDate)+' needs the admin password.',()=>{ST.unlocked.rosterPast=true;empSave();});return;}
@@ -148,8 +153,9 @@ async function empRemove(store,key){
   e.status='Removed';e.removedAt=new Date().toISOString();e.removedReason=reason;e.removedBy=SESSION.type==='mgr'?'Admin':SESSION.store;
   try{
     await saveEmps(store,list);
-    // take them off today's and later roster dates (past days keep their record)
+    // take them off today's and later roster dates (past days keep their record); later days not loaded yet are read first
     const t=todayIso(),byDate={};
+    try{await loadStoreDocs(store,'rost__',t,addDays(t,62),RD.rosters);}catch(x){}
     Object.values(RD.rosters).filter(r=>r.store===store&&r.date>=t&&r.rows.some(y=>nk(y.name)===key)).forEach(r=>{byDate[r.date]=r.rows.filter(y=>nk(y.name)!==key);});
     if(Object.keys(byDate).length) await saveRosterDates(store,byDate,e.removedBy);
     if(SESSION.type==='site')renderSite();

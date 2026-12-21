@@ -91,7 +91,7 @@ function renderToday(){
   const res=dayPeople(store,ST.date,ST.dirty?ST.marks:null),locked=isLocked();
   let h='<div class="row mb" style="justify-content:space-between"><div class="row"><label class="fld">Date<input class="inp" type="date" value="'+ST.date+'" max="'+todayIso()+'" onchange="setDate(this.value)"/></label>'+
     '<div style="padding-bottom:8px;font-weight:600">'+dayName(ST.date)+'</div>'+'</div>'+
-    (res.hasRoster?'<input class="inp" placeholder="Search name or agency" value="'+esc(ST.q)+'" oninput="ST.q=this.value;renderToday()" style="width:220px"/>':'')+'</div>';
+    (res.hasRoster?'<input class="inp" placeholder="Search name or agency" value="'+esc(ST.q)+'" id="todayQ" autocomplete="off" oninput="ST.q=this.value;liveSearch(this,\'todayQ\',renderToday)" style="width:220px"/>':'')+'</div>';
   if(!res.hasRoster){
     el.innerHTML=h+'<div class="note bad"><b>No roster for '+fmtDate(ST.date)+'.</b> Upload the roster for this date before marking attendance.</div><button class="btn pri" onclick="ST.rFrom=ST.date;siteTab(\'roster\')">Upload roster</button>';
     foot.hidden=true;return;
